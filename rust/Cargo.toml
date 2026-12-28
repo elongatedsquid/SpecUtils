@@ -1,0 +1,47 @@
+[workspace]
+resolver = "3"
+members = ["crates/specutils", "crates/specutils-diff"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.88"
+license = "LGPL-2.1-or-later"
+repository = "https://github.com/sandialabs/SpecUtils"
+
+[workspace.dependencies]
+thiserror = "2"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+quick-xml = "0.38"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+minijinja = "2"
+rand = "0.9"
+tempfile = "3"
+cc = "1"
+criterion = "0.8"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[profile.bench]
+debug = true

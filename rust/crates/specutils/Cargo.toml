@@ -1,0 +1,38 @@
+[package]
+name = "specutils"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Pure-Rust port of Sandia SpecUtils for parsing, manipulating, and exporting gamma radiation spectrum files."
+
+[lints]
+workspace = true
+
+[features]
+default = ["d3-chart", "d3-static"]
+d3-chart = []
+d3-static = ["d3-chart"]
+uri-spectra = ["dep:flate2"]
+templates = ["dep:minijinja"]
+equality-checks = []
+no-threading = []
+
+[dependencies]
+thiserror.workspace = true
+chrono.workspace = true
+quick-xml.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rand.workspace = true
+flate2 = { workspace = true, optional = true }
+minijinja = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+criterion.workspace = true
+
+[[bench]]
+name = "specutils_bench"
+harness = false

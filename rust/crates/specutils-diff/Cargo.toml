@@ -1,0 +1,19 @@
+[package]
+name = "specutils-diff"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Dev-only differential testing harness linking the original C++ libSpecUtils.a as an oracle."
+
+[lints]
+workspace = true
+
+[dependencies]
+specutils = { path = "../specutils", features = ["d3-chart", "d3-static", "uri-spectra", "templates", "equality-checks"] }
+rand.workspace = true
+tempfile.workspace = true
+
+[build-dependencies]
+cc.workspace = true
