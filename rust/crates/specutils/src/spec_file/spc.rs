@@ -542,14 +542,14 @@ impl SpecFile {
                         // Ignored.
                     } else if istarts_with(&line, "Realtime") {
                         if let Some(ip) = info_pos {
-                            meas.real_time = parse_float(&line[ip..]).unwrap_or(0.0);
+                            meas.real_time = f64::from(parse_float(&line[ip..]).unwrap_or(0.0));
                         }
                     } else if istarts_with(&line, "Livetime")
                         || istarts_with(&line, "Liveime")
                         || istarts_with(&line, "Lifetime")
                     {
                         if let Some(ip) = info_pos {
-                            meas.live_time = parse_float(&line[ip..]).unwrap_or(0.0);
+                            meas.live_time = f64::from(parse_float(&line[ip..]).unwrap_or(0.0));
                         }
                     } else if istarts_with(&line, "Deadtime") || istarts_with(&line, "FastChannel")
                     {
@@ -566,16 +566,16 @@ impl SpecFile {
                     } else if istarts_with(&line, "NeutronCounts")
                         || istarts_with(&line, "SumNeutrons")
                     {
-                        let mut num_neut = 0.0_f32;
+                        let mut num_neut = 0.0_f64;
                         if let Some(ip) = info_pos {
-                            num_neut = parse_float(&line[ip..]).unwrap_or(0.0);
+                            num_neut = f64::from(parse_float(&line[ip..]).unwrap_or(0.0));
                             if meas.neutron_counts.is_empty() {
                                 meas.neutron_counts.push(num_neut);
                             } else {
                                 meas.neutron_counts[0] += num_neut;
                             }
                         }
-                        meas.neutron_counts_sum += f64::from(num_neut);
+                        meas.neutron_counts_sum += num_neut;
                         meas.contained_neutron = true;
                     } else if starts_with(&line, "CalibCoeff") {
                         let mut a = 0.0_f32;
@@ -785,7 +785,7 @@ impl SpecFile {
                         if let Some(ip) = info_pos {
                             let val = trim_copy(&line[ip..]);
                             if let Some((dose, units)) = parse_sstream_f32_and_units(&val) {
-                                meas.dose_rate = dose;
+                                meas.dose_rate = f64::from(dose);
                                 if !units.is_empty() {
                                     match dose_units_usv_per_h(units.as_bytes()) {
                                         Ok(factor) => meas.dose_rate *= factor,
@@ -963,7 +963,8 @@ impl SpecFile {
 
                 if let Some(counts) = channel_counts {
                     meas.gamma_count_sum = counts.iter().map(|&a| f64::from(a)).sum();
-                    meas.gamma_counts = Some(Arc::new(counts));
+                    meas.gamma_counts =
+                        Some(Arc::new(counts.into_iter().map(f64::from).collect()));
                 }
 
                 if let Some(ref gc) = meas.gamma_counts
@@ -971,7 +972,9 @@ impl SpecFile {
                     && !calibcoeff_poly.is_empty()
                 {
                     let mut newcal = EnergyCalibration::new();
-                    match newcal.set_polynomial(gc.len(), &calibcoeff_poly, &[]) {
+                    let calib_f64: Vec<f64> =
+                        calibcoeff_poly.iter().map(|&c| f64::from(c)).collect();
+                    match newcal.set_polynomial(gc.len(), &calib_f64, &[]) {
                         Ok(()) => meas.energy_calibration = Arc::new(newcal),
                         Err(e) => meas
                             .parse_warnings
@@ -1152,8 +1155,8 @@ impl SpecFile {
                     let intsec = summed.real_time.trunc();
                     let fracsec = summed.real_time - intsec;
                     let intsec_i = i64::from(float_to_i32(intsec));
-                    let nmicro = (1.0e6_f32 * fracsec + 0.5_f32).floor();
-                    let nmicro_i = float_to_i64(nmicro);
+                    let nmicro = (1.0e6_f64 * fracsec + 0.5_f64).floor();
+                    let nmicro_i = float_to_i64(nmicro as f32);
                     let endtime = TimePoint(
                         summed
                             .start_time
@@ -1200,10 +1203,10 @@ impl SpecFile {
                 output,
                 "{}a={} b={} c={} d={}\r\n",
                 pad_iaea_prefix("CalibCoeff"),
-                format_c_sci_9(a),
-                format_c_sci_9(b),
-                format_c_sci_9(c),
-                format_c_sci_9(d)
+                format_c_sci_9(a as f32),
+                format_c_sci_9(b as f32),
+                format_c_sci_9(c as f32),
+                format_c_sci_9(d as f32)
             )?;
 
             if !printed_fwhm_coeff {
@@ -1460,8 +1463,8 @@ impl SpecFile {
             ostr.write_all(&[0u8; 8])?;
             pos += 8;
             pos += write_le_i16(ostr, w_chnsrt)?;
-            pos += write_le_f32(ostr, s_rltmdt)?;
-            pos += write_le_f32(ostr, s_lvtmdt)?;
+            pos += write_le_f32(ostr, s_rltmdt as f32)?;
+            pos += write_le_f32(ostr, s_lvtmdt as f32)?;
             pos += write_le_i16(ostr, 0)?; // wSkip50
             pos += write_le_i16(ostr, 0)?; // framRecords
             pos += write_le_i16(ostr, 0)?; // TRIFID
@@ -1529,8 +1532,8 @@ impl SpecFile {
             let timestr = format!("{hour:02}:{mins:02}:{secs:02}");
             write_fixed_zero_padded(ostr, &mut pos, timestr.as_bytes(), 10)?;
 
-            let lt_int_str = format!("{}", float_to_i64(summed.live_time()));
-            let rt_int_str = format!("{}", float_to_i64(summed.real_time()));
+            let lt_int_str = format!("{}", float_to_i64(summed.live_time() as f32));
+            let rt_int_str = format!("{}", float_to_i64(summed.real_time() as f32));
             write_fixed_zero_padded(ostr, &mut pos, lt_int_str.as_bytes(), 10)?;
             write_fixed_zero_padded(ostr, &mut pos, rt_int_str.as_bytes(), 10)?;
 
@@ -1588,9 +1591,9 @@ impl SpecFile {
                 pos += write_le_f32(ostr, 0.0)?; // sKNEE
                 pos += write_le_f32(ostr, 0.0)?; // sASIG
                 pos += write_le_f32(ostr, 0.0)?; // sBSIG
-                pos += write_le_f32(ostr, s_ec1)?;
-                pos += write_le_f32(ostr, s_ec2)?;
-                pos += write_le_f32(ostr, s_ec3)?;
+                pos += write_le_f32(ostr, s_ec1 as f32)?;
+                pos += write_le_f32(ostr, s_ec2 as f32)?;
+                pos += write_le_f32(ostr, s_ec3 as f32)?;
                 for _ in 0..9 {
                     pos += write_le_f32(ostr, 0.0)?; // sFC1..3, sPE1..3, sSE1..3
                 }
@@ -1732,7 +1735,7 @@ impl SpecFile {
                 }
                 SpcBinaryType::FloatSpcType => {
                     for &val in &channel_data[..nch] {
-                        pos += write_le_f32(ostr, val)?;
+                        pos += write_le_f32(ostr, val as f32)?;
                     }
                 }
             }
@@ -2300,16 +2303,19 @@ impl SpecFile {
             self.instrument_id = instrument_id;
 
             let mut meas = Measurement::new();
-            meas.live_time = s_lvtmdt;
-            meas.real_time = s_rltmdt;
+            meas.live_time = f64::from(s_lvtmdt);
+            meas.real_time = f64::from(s_rltmdt);
             meas.start_time = meas_time;
-            meas.gamma_counts = Some(Arc::new(channel_data));
+            meas.gamma_counts = Some(Arc::new(
+                channel_data.into_iter().map(f64::from).collect(),
+            ));
             meas.parse_warnings = parse_warnings;
             meas.gamma_count_sum = sum_gamma;
 
             if nch > 1 {
                 let mut newcal = EnergyCalibration::new();
-                match newcal.set_polynomial(nch, &calib_coefs, &[]) {
+                let calib_f64: Vec<f64> = calib_coefs.iter().map(|&c| f64::from(c)).collect();
+                match newcal.set_polynomial(nch, &calib_f64, &[]) {
                     Ok(()) => meas.energy_calibration = Arc::new(newcal),
                     Err(e) => meas
                         .parse_warnings
@@ -2320,10 +2326,10 @@ impl SpecFile {
             meas.contained_neutron = found_neutron_det;
             meas.neutron_counts_sum = total_neutrons;
             if found_neutron_det || total_neutrons > 0.0 {
-                meas.neutron_counts.push(total_neutrons as f32);
+                meas.neutron_counts.push(total_neutrons);
             }
             if total_neutron_count_time > 0.0 {
-                meas.neutron_live_time = total_neutron_count_time;
+                meas.neutron_live_time = f64::from(total_neutron_count_time);
             }
 
             if !longitude_str.is_empty()
@@ -2378,7 +2384,7 @@ mod tests {
     fn make_test_specfile() -> SpecFile {
         let mut sf = SpecFile::new();
         let mut meas = Measurement::new();
-        let counts: Vec<f32> = (1..=64).map(|v| (v * 10) as f32).collect();
+        let counts: Vec<f64> = (1..=64).map(|v| (v * 10) as f64).collect();
         meas.set_gamma_counts(Some(Arc::new(counts)), 90.0, 100.0);
         meas.set_neutron_counts(vec![25.0], 98.5);
         meas.set_start_time(TimePoint::from_ymd_hms_micro(2022, 5, 10, 8, 15, 30, 0).unwrap());
@@ -2427,7 +2433,10 @@ mod tests {
                 to_extended_iso_string(m.start_time()),
                 "2022-05-10T08:15:30"
             );
-            assert_eq!(m.calibration_coeffs(), &[-1.0_f32, 2.5, 0.0005]);
+            assert_eq!(m.calibration_coeffs().len(), 3);
+            assert!((m.calibration_coeffs()[0] - (-1.0)).abs() < 1e-6);
+            assert!((m.calibration_coeffs()[1] - 2.5).abs() < 1e-6);
+            assert!((m.calibration_coeffs()[2] - 0.0005).abs() < 1e-6);
             let ana = reloaded.detectors_analysis().unwrap();
             assert_eq!(ana.results.len(), 1);
             assert_eq!(ana.results[0].nuclide, "Cs137");

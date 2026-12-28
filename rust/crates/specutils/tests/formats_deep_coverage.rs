@@ -10,7 +10,7 @@ use specutils::camio::{
     CamBlock, Camio, CnfGenieExtras, DetInfo, EfficiencyModel, EfficiencyPoint, LibraryLine, Line,
     Nuclide, Peak, cam_datetime_to_time_point, cam_duration_to_seconds, half_life_unit_to_seconds,
     ieee_to_vax_f32, ieee_to_vax_f64, seconds_to_cam_duration, time_point_to_cam_datetime,
-    vax_to_ieee_f32, vax_to_ieee_f64,
+    vax_to_ieee_f64,
 };
 use specutils::date_time::TimePoint;
 use specutils::energy_calibration::{EnergyCalType, EnergyCalibration};
@@ -18,32 +18,32 @@ use specutils::spec_file::{
     DetectorType, Measurement, OccupancyStatus, SourceType, SpcBinaryType, SpecFile,
 };
 
-fn make_poly_cal(nch: usize, coeffs: &[f32]) -> Arc<EnergyCalibration> {
+fn make_poly_cal(nch: usize, coeffs: &[f64]) -> Arc<EnergyCalibration> {
     let mut cal = EnergyCalibration::new();
     cal.set_polynomial(nch, coeffs, &[]).unwrap();
     Arc::new(cal)
 }
 
-fn make_frf_cal(nch: usize, coeffs: &[f32], dev: &[(f32, f32)]) -> Arc<EnergyCalibration> {
+fn make_frf_cal(nch: usize, coeffs: &[f64], dev: &[(f64, f64)]) -> Arc<EnergyCalibration> {
     let mut cal = EnergyCalibration::new();
     cal.set_full_range_fraction(nch, coeffs, dev).unwrap();
     Arc::new(cal)
 }
 
-fn make_lce_cal(nch: usize, edges: Vec<f32>) -> Arc<EnergyCalibration> {
+fn make_lce_cal(nch: usize, edges: Vec<f64>) -> Arc<EnergyCalibration> {
     let mut cal = EnergyCalibration::new();
     cal.set_lower_channel_energy(nch, edges).unwrap();
     Arc::new(cal)
 }
 
-fn make_basic_meas(nch: usize, live: f32, real: f32) -> Measurement {
+fn make_basic_meas(nch: usize, live: f64, real: f64) -> Measurement {
     let mut m = Measurement::new();
     m.set_detector_name("DetA");
     m.set_sample_number(1);
     m.set_title("Test Spectrum");
     m.set_source_type(SourceType::Foreground);
     m.set_start_time(TimePoint::from_micros(1_700_000_000_000_000));
-    let counts: Vec<f32> = (0..nch).map(|i| (i % 25 + 1) as f32).collect();
+    let counts: Vec<f64> = (0..nch).map(|i| (i % 25 + 1) as f64).collect();
     m.set_gamma_counts(Some(Arc::new(counts)), live, real);
     m.set_energy_calibration(make_poly_cal(nch, &[0.0, 3.0]))
         .unwrap();
@@ -97,8 +97,8 @@ fn test_csv_four_float_header_variants_and_heuristics() {
     for i in 0..20 {
         txt_c.push_str(&format!(
             "{i} {:.1} {:.1} 1.0\n",
-            i as f32 * 5.0,
-            (i + 1) as f32
+            i as f64 * 5.0,
+            (i + 1) as f64
         ));
     }
     let mut m_c = Measurement::new();
@@ -1098,8 +1098,8 @@ fn test_pcf_exposure_g4_extended_titles_lce_devpairs_and_mixed_samples() {
     // 2. Extended 0xFF titles (both <178 total and >=178 truncation path), LowerChannelEdge,
     //    deviation pairs (compressed & uncompressed), and mixed Survey = N / unnumbered records
     let mut sf_ext = SpecFile::new();
-    let edges: Vec<f32> = (0..=16)
-        .map(|i| i as f32 * 20.0 + (i * i) as f32 * 0.5)
+    let edges: Vec<f64> = (0..=16)
+        .map(|i| i as f64 * 20.0 + (i * i) as f64 * 0.5)
         .collect();
     let lce_cal = make_lce_cal(16, edges);
 
@@ -1152,14 +1152,14 @@ fn test_pcf_exposure_g4_extended_titles_lce_devpairs_and_mixed_samples() {
     md0.set_sample_number(1);
     md0.set_energy_calibration(make_lce_cal(
         16,
-        (0..=16).map(|i| i as f32 * 10.0).collect(),
+        (0..=16).map(|i| i as f64 * 10.0).collect(),
     ))
     .unwrap();
     let mut md1 = make_basic_meas(16, 5.0, 5.0);
     md1.set_sample_number(2);
     md1.set_energy_calibration(make_lce_cal(
         16,
-        (0..=16).map(|i| i as f32 * 25.0).collect(),
+        (0..=16).map(|i| i as f64 * 25.0).collect(),
     ))
     .unwrap();
     sf_diff.add_measurement(md0, false).unwrap();
@@ -1176,7 +1176,7 @@ fn test_pcf_exposure_g4_extended_titles_lce_devpairs_and_mixed_samples() {
         let mut md = make_basic_meas(32, 10.0, 10.0);
         md.set_detector_name(*det);
         md.set_sample_number(1);
-        let devs = vec![(100.0, -5.0), (661.7, 3.0 + idx as f32)];
+        let devs = vec![(100.0, -5.0), (661.7, 3.0 + idx as f64)];
         md.set_energy_calibration(make_frf_cal(32, &[0.0, 3000.0], &devs))
             .unwrap();
         sf_dev.add_measurement(md, false).unwrap();
@@ -1465,8 +1465,8 @@ fn test_asc_lce_write_source_types_neutrons_and_parse_variants() {
     // 1. Write ASC with LowerChannelEdge calibration (hits L239-263), Calibration & IntrinsicActivity
     //    source types (L301-304), plus separate neutron-only measurement on same sample (L914-917)
     let mut sf = SpecFile::new();
-    let edges: Vec<f32> = (0..=32)
-        .map(|i| i as f32 * 10.0 + (i * i) as f32 * 0.05)
+    let edges: Vec<f64> = (0..=32)
+        .map(|i| i as f64 * 10.0 + (i * i) as f64 * 0.05)
         .collect();
     let mut m_cal = make_basic_meas(32, 10.0, 12.0);
     m_cal.set_sample_number(1);
@@ -1571,7 +1571,7 @@ fn test_camio_helpers_library_efficiency_peaks_and_roundtrip() {
     assert!((half_life_unit_to_seconds("S").unwrap() - 1.0).abs() < 1e-6);
     assert!(half_life_unit_to_seconds("Z").is_err());
 
-    let f32_rt = vax_to_ieee_f32(ieee_to_vax_f32(123.456));
+    let f32_rt = vax_to_ieee_f64(ieee_to_vax_f64(123.456));
     assert!((f32_rt - 123.456).abs() < 1e-3);
     let f64_rt = vax_to_ieee_f64(ieee_to_vax_f64(-9876.54321));
     assert!((f64_rt - (-9876.54321)).abs() < 1e-6);
@@ -2186,20 +2186,20 @@ fn test_csv_pass2_default_cal_remarks_radassist_dispatch_sdf_and_errors() {
     }
 
     // write_txt fmt_cpp_g6 with NaN, +inf, -inf
-    let mut m_weird = make_basic_meas(8, f32::NAN, f32::INFINITY);
+    let mut m_weird = make_basic_meas(8, f64::NAN, f64::INFINITY);
     m_weird.set_gamma_counts(
         Some(Arc::new(vec![
             1.0,
-            f32::NAN,
-            f32::INFINITY,
-            f32::NEG_INFINITY,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
             2.0,
             3.0,
             4.0,
             5.0,
         ])),
-        f32::NAN,
-        f32::INFINITY,
+        f64::NAN,
+        f64::INFINITY,
     );
     let mut weird_txt = Vec::new();
     assert!(m_weird.write_txt(&mut weird_txt));
@@ -2383,9 +2383,9 @@ fn test_spe_pass2_radeagle_longline_cal_edges_files_and_writer() {
         Some(Arc::new(vec![
             0.0,
             1.5,
-            f32::NAN,
-            f32::INFINITY,
-            f32::NEG_INFINITY,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
             1.0e-6,
             2.0,
             3.0,
@@ -2414,7 +2414,7 @@ fn test_spe_pass2_radeagle_longline_cal_edges_files_and_writer() {
     m_lce
         .set_energy_calibration(make_lce_cal(
             16,
-            (0..=16).map(|i| i as f32 * 10.0).collect(),
+            (0..=16).map(|i| i as f64 * 10.0).collect(),
         ))
         .unwrap();
     sf_lce.add_measurement(m_lce, true).unwrap();
@@ -2495,7 +2495,7 @@ fn test_pcf_pass2_gps_header_non_dhs_lce_mismatch_and_cal_warnings() {
     ml0.set_sample_number(1);
     ml0.set_energy_calibration(make_lce_cal(
         16,
-        (0..=16).map(|i| i as f32 * 10.0).collect(),
+        (0..=16).map(|i| i as f64 * 10.0).collect(),
     ))
     .unwrap();
     // Uncalibrated 32-channel measurement -> hits L264-270 & L316-328 extrapolation in pcf_file_channel_info!
@@ -2796,7 +2796,7 @@ fn test_secondary_formats_chn_tka_lzs_aram_phd_spmdf_xml_json_quick_wins() {
         } else if month == 2 {
             m.set_energy_calibration(make_lce_cal(
                 32,
-                (0..=32).map(|i| i as f32 * 10.0).collect(),
+                (0..=32).map(|i| i as f64 * 10.0).collect(),
             ))
             .unwrap();
         }

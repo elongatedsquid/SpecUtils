@@ -57,7 +57,7 @@ impl Measurement {
                 write!(
                     ostr,
                     "      <DoseRate Units=\"mrem\">{}</DoseRate>{ENDLINE}",
-                    0.1 * f64::from(self.dose_rate)
+                    0.1 * self.dose_rate
                 )?;
             }
             write!(ostr, "    </CountDoseData>{ENDLINE}")?;
@@ -69,7 +69,7 @@ impl Measurement {
                 "    <CountDoseData DetectorType=\"Gamma\">{ENDLINE}\
                  \x20     <DoseRate Units=\"mrem\">{}</DoseRate>{ENDLINE}\
                  \x20   </CountDoseData>{ENDLINE}",
-                0.1 * f64::from(self.dose_rate)
+                0.1 * self.dose_rate
             )?;
         }
 
@@ -442,7 +442,7 @@ impl SpecFile {
 
             let mut starttime = meass[0].start_time();
             let mut rtime = meass[0].real_time;
-            let mut speed = meass[0].location.as_ref().map_or(f32::NAN, |loc| loc.speed);
+            let mut speed = meass[0].location.as_ref().map_or(f64::NAN, |loc| loc.speed);
             let mut occstatus = meass[0].occupied;
 
             for m in meass.iter().skip(1) {

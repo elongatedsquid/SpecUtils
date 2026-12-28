@@ -24,8 +24,8 @@ use crate::spec_file::enums::{DetectorType, SourceType, cleanup_flags, detector_
 use crate::spec_file::measurement::Measurement;
 use crate::string_algo::{
     contains, icontains, icontains_bytes, iequals_ascii, ireplace_all, is_c_space, istarts_with,
-    parse_double, parse_float, parse_float_bytes, parse_int, split, split_no_delim_compress,
-    split_to_floats, split_to_ints, starts_with, to_lower_ascii, trim, trim_bytes, trim_copy,
+    parse_double, parse_double_bytes, parse_int, split, split_no_delim_compress,
+    split_to_doubles, split_to_ints, starts_with, to_lower_ascii, trim, trim_bytes, trim_copy,
     valid_utf8,
 };
 use crate::{Result, SpecUtilsError};
@@ -605,7 +605,7 @@ impl SpecFile {
         let endpos = reader.stream_position().ok();
         drop(reader);
 
-        if (gamma_sum < f64::from(f32::EPSILON) && neutron_sum < f64::from(f32::EPSILON))
+        if (gamma_sum < f64::EPSILON && neutron_sum < f64::EPSILON)
             || self.measurements.is_empty()
         {
             self.reset();
@@ -689,7 +689,7 @@ impl SpecFile {
         }
 
         let mut measurements: Vec<Measurement> = Vec::new();
-        let mut gammacounts: Vec<Vec<f32>> = Vec::new();
+        let mut gammacounts: Vec<Vec<f64>> = Vec::new();
 
         for (i, header) in headers.iter().enumerate() {
             if header.is_empty() {
@@ -730,7 +730,7 @@ impl SpecFile {
                 live_time_str.truncate(sp);
             }
             if !live_time_str.is_empty() {
-                let val = parse_float(&live_time_str).ok_or_else(|| {
+                let val = parse_double(&live_time_str).ok_or_else(|| {
                     SpecUtilsError::SpecFile("Error converting live time to float".to_owned())
                 })?;
                 meas.live_time = val;
@@ -740,13 +740,13 @@ impl SpecFile {
                 let mut neutron_str = header[npos + 7..].to_owned();
                 trim(&mut neutron_str);
                 if !neutron_str.is_empty() {
-                    let val = parse_float(&neutron_str).ok_or_else(|| {
+                    let val = parse_double(&neutron_str).ok_or_else(|| {
                         SpecUtilsError::SpecFile(
                             "Error converting neutron counts to float".to_owned(),
                         )
                     })?;
                     meas.neutron_counts = vec![val];
-                    meas.neutron_counts_sum = f64::from(val);
+                    meas.neutron_counts_sum = val;
                     meas.contained_neutron = true;
                 }
             }
@@ -775,7 +775,7 @@ impl SpecFile {
             if line.is_empty() {
                 continue;
             }
-            split_to_floats(&line, &mut counts);
+            split_to_doubles(&line, &mut counts);
             if counts.len() != measurements.len() {
                 return Err(SpecUtilsError::SpecFile(
                     "Unexpected number of channel counts".to_owned(),
@@ -783,7 +783,7 @@ impl SpecFile {
             }
             for (idx, &c) in counts.iter().enumerate() {
                 gammacounts[idx].push(c);
-                measurements[idx].gamma_count_sum += f64::from(c);
+                measurements[idx].gamma_count_sum += c;
             }
         }
 
@@ -803,7 +803,7 @@ impl SpecFile {
                 if default_cal.is_none() {
                     let mut cal = EnergyCalibration::new();
                     if cal
-                        .set_default_polynomial(len, &[0.0_f32, 3.0_f32], &[])
+                        .set_default_polynomial(len, &[0.0_f64, 3.0_f64], &[])
                         .is_ok()
                     {
                         default_cal = Some(Arc::new(cal));
@@ -906,10 +906,10 @@ impl SpecFile {
             "XRAY_CNTR",
         ];
 
-        let mut real_times: Vec<f32> = Vec::new();
-        let mut live_times: Vec<f32> = Vec::new();
-        let mut gamma_counts: Vec<Vec<f32>> = Vec::new();
-        let mut neutron_counts: Vec<Vec<f32>> = Vec::new();
+        let mut real_times: Vec<f64> = Vec::new();
+        let mut live_times: Vec<f64> = Vec::new();
+        let mut gamma_counts: Vec<Vec<f64>> = Vec::new();
+        let mut neutron_counts: Vec<Vec<f64>> = Vec::new();
 
         while reader.next_line_str(&mut line, 64 * 1024)? {
             trim(&mut line);
@@ -928,7 +928,7 @@ impl SpecFile {
             }
 
             let mut line_data = Vec::new();
-            if !split_to_floats(rest, &mut line_data) || line_data.is_empty() {
+            if !split_to_doubles(rest, &mut line_data) || line_data.is_empty() {
                 continue;
             }
 
@@ -966,8 +966,8 @@ impl SpecFile {
                 continue;
             }
 
-            let mut livetime = live_times.get(i).map_or(0.0_f32, |&v| 1.0e-6_f32 * v);
-            let mut realtime = real_times.get(i).map_or(0.0_f32, |&v| 1.0e-6_f32 * v);
+            let mut livetime = live_times.get(i).map_or(0.0_f64, |&v| 1.0e-6_f64 * v);
+            let mut realtime = real_times.get(i).map_or(0.0_f64, |&v| 1.0e-6_f64 * v);
 
             if livetime == 0.0 && realtime != 0.0 {
                 livetime = realtime;
@@ -982,12 +982,12 @@ impl SpecFile {
             m.real_time = realtime;
             m.live_time = livetime;
             m.detector_description = "PVT".to_owned();
-            m.gamma_count_sum = gammacount.iter().map(|&c| f64::from(c)).sum();
+            m.gamma_count_sum = gammacount.iter().copied().sum();
             m.gamma_counts = Some(Arc::new(gammacount));
             if let Some(nc) = neutron_counts.get(i) {
                 m.neutron_counts = nc.clone();
             }
-            m.neutron_counts_sum = m.neutron_counts.iter().map(|&c| f64::from(c)).sum();
+            m.neutron_counts_sum = m.neutron_counts.iter().copied().sum();
             m.contained_neutron = !m.neutron_counts.is_empty();
             m.sample_number = 1;
 
@@ -1076,8 +1076,8 @@ impl SpecFile {
         }
 
         let mut spec_names: Vec<String> = Vec::new();
-        let mut energies: Vec<f32> = Vec::new();
-        let mut spectra: Vec<Vec<f32>> = Vec::new();
+        let mut energies: Vec<f64> = Vec::new();
+        let mut spectra: Vec<Vec<f64>> = Vec::new();
         let mut vd_fields: BTreeMap<String, Vec<f64>> = BTreeMap::new();
         let mut vd_field_names: Vec<String> = Vec::new();
         let mut start_time = TimePoint::ZERO;
@@ -1245,13 +1245,13 @@ impl SpecFile {
         let nchannel = energies.len();
         let mut cal = EnergyCalibration::new();
         let offset = energies[0];
-        let gain = (energies[nchannel - 1] - offset) / ((nchannel - 1) as f32);
+        let gain = (energies[nchannel - 1] - offset) / ((nchannel - 1) as f64);
         let mut is_linear = gain > 0.0;
         for (i, &e) in energies.iter().enumerate() {
             if !is_linear {
                 break;
             }
-            is_linear = (offset + gain * (i as f32) - e).abs() < 0.51;
+            is_linear = (offset + gain * (i as f64) - e).abs() < 0.51;
         }
         let cal_res = if is_linear {
             cal.set_polynomial(nchannel, &[offset, gain], &[])
@@ -1279,15 +1279,15 @@ impl SpecFile {
             let mut m = Measurement::new();
             let live_time = vd_value("LiveTime", &spec_names[col]);
             let real_time = vd_value("AcqTime", &spec_names[col]);
-            m.live_time = (if live_time >= 0.0 {
+            m.live_time = if live_time >= 0.0 {
                 live_time
             } else {
-                1.0e-6 * f64::from(counts[0])
-            }) as f32;
-            m.real_time = real_time.max(0.0) as f32;
+                1.0e-6 * counts[0]
+            };
+            m.real_time = real_time.max(0.0);
             counts[0] = 0.0;
 
-            m.gamma_count_sum = counts.iter().map(|&c| f64::from(c)).sum();
+            m.gamma_count_sum = counts.iter().copied().sum();
             m.gamma_counts = Some(Arc::new(counts));
             m.energy_calibration = Arc::clone(&energy_cal);
             m.start_time = start_time;
@@ -1431,7 +1431,7 @@ impl SpecFile {
             }
 
             let mut channel_energies = Vec::new();
-            split_to_floats(&second_line[pos..], &mut channel_energies);
+            split_to_doubles(&second_line[pos..], &mut channel_energies);
             if channel_energies.len() < 128 {
                 return Err(SpecUtilsError::SpecFile(
                     "Too few channel numbers.".to_owned(),
@@ -1552,16 +1552,16 @@ impl SpecFile {
             let mut failed_any_parse = false;
             let mut gamma_sum = 0.0_f64;
             let nchannel = energy_cal.num_channels();
-            let mut channel_counts = vec![0.0_f32; nchannel];
+            let mut channel_counts = vec![0.0_f64; nchannel];
             let end_bin = (bin_last + 1).min(bin_start + nchannel).min(fields.len());
 
             for (channel_num, field) in fields[bin_start..end_bin].iter().enumerate() {
                 if channel_num >= channel_counts.len() {
                     break;
                 }
-                if let Some(val) = parse_float_bytes(field) {
+                if let Some(val) = parse_double_bytes(field) {
                     channel_counts[channel_num] = val;
-                    gamma_sum += f64::from(val);
+                    gamma_sum += val;
                 } else {
                     failed_any_parse = true;
                 }
@@ -1574,7 +1574,7 @@ impl SpecFile {
             let mut m = Measurement::new();
 
             // Live time is in milliseconds.
-            if let Some(lt) = parse_float_bytes(get_field_bytes(Some(live_time_idx))) {
+            if let Some(lt) = parse_double_bytes(get_field_bytes(Some(live_time_idx))) {
                 m.live_time = lt / 1000.0;
                 m.real_time = m.live_time;
             } else {
@@ -1590,9 +1590,9 @@ impl SpecFile {
             let date_time = format!("{date_str} {time_str}");
             m.start_time = time_from_string(date_time, DateParseEndianType::MiddleEndianFirst);
 
-            if let Some(nc) = parse_float_bytes(get_field_bytes(neutron_index)) {
+            if let Some(nc) = parse_double_bytes(get_field_bytes(neutron_index)) {
                 m.contained_neutron = true;
-                m.neutron_counts_sum = f64::from(nc);
+                m.neutron_counts_sum = nc;
                 m.neutron_counts.push(nc);
             }
 
@@ -1675,7 +1675,7 @@ impl SpecFile {
                     m.remarks.push(remark);
                 }
 
-                if let Some(mut dose_rate) = parse_float(&dose_str) {
+                if let Some(mut dose_rate) = parse_double(&dose_str) {
                     let unit_bytes: &[u8] = if is_latin1_usv {
                         b"uSv/h"
                     } else {
@@ -1766,12 +1766,12 @@ impl SpecFile {
         write!(
             ostr,
             "TotalGammaLiveTime: {} seconds{ENDLINE}",
-            fmt_cpp_g6(f64::from(self.gamma_live_time))
+            fmt_cpp_g6(self.gamma_live_time)
         )?;
         write!(
             ostr,
             "TotalRealTime: {} seconds{ENDLINE}",
-            fmt_cpp_g6(f64::from(self.gamma_real_time))
+            fmt_cpp_g6(self.gamma_real_time)
         )?;
         write!(
             ostr,
@@ -1883,9 +1883,9 @@ impl Measurement {
         const K_COUNTS: i32 = 2;
         const MAXLEN: usize = 1024 * 1024;
 
-        let mut energy_units: f32 = 1.0;
+        let mut energy_units: f64 = 1.0;
         let mut column_map: BTreeMap<usize, i32> = BTreeMap::new();
-        let mut poly_calib_coeff: Vec<f32> = Vec::new();
+        let mut poly_calib_coeff: Vec<f64> = Vec::new();
 
         let mut line = String::new();
         let mut nlines_used: usize = 0;
@@ -1973,8 +1973,8 @@ impl Measurement {
 
                 if no_column_map_yet && fields.len() == 4 {
                     let mut cals = Vec::new();
-                    if split_to_floats(&line, &mut cals) {
-                        let eqn: Vec<f32> = if cals.len() > 1 {
+                    if split_to_doubles(&line, &mut cals) {
+                        let eqn: Vec<f64> = if cals.len() > 1 {
                             cals[1..].to_vec()
                         } else {
                             Vec::new()
@@ -1995,7 +1995,7 @@ impl Measurement {
                                 }
 
                                 let mut channels = Vec::new();
-                                if split_to_floats(&channeldata, &mut channels) {
+                                if split_to_doubles(&channeldata, &mut channels) {
                                     if post_pos == eof_pos {
                                         nlines_used += 1;
                                         let nchan = channels.len();
@@ -2018,7 +2018,7 @@ impl Measurement {
                                                 continue;
                                             }
                                             let mut vals = Vec::new();
-                                            if !split_to_floats(&str_line, &mut vals)
+                                            if !split_to_doubles(&str_line, &mut vals)
                                                 || vals.len() != 2
                                             {
                                                 col_ok = false;
@@ -2063,8 +2063,8 @@ impl Measurement {
                 }
 
                 let mut channels: Vec<i32> = Vec::new();
-                let mut counts: Vec<f32> = Vec::new();
-                let mut energies: Vec<f32> = Vec::new();
+                let mut counts: Vec<f64> = Vec::new();
+                let mut energies: Vec<f64> = Vec::new();
 
                 let mut position = reader.stream_position()?;
 
@@ -2088,8 +2088,8 @@ impl Measurement {
                         }
 
                         let mut channel: i32 = 0;
-                        let mut energy: f32 = 0.0;
-                        let mut count: f32 = 0.0;
+                        let mut energy: f64 = 0.0;
+                        let mut count: f64 = 0.0;
 
                         for (col, field) in data_fields.iter().enumerate() {
                             if let Some(&col_type) = column_map.get(&col) {
@@ -2100,12 +2100,12 @@ impl Measurement {
                                         }
                                     }
                                     K_ENERGY => {
-                                        if let Some(v) = parse_float(field) {
+                                        if let Some(v) = parse_double(field) {
                                             energy = v;
                                         }
                                     }
                                     K_COUNTS => {
-                                        if let Some(v) = parse_float(field) {
+                                        if let Some(v) = parse_double(field) {
                                             count = v;
                                         }
                                     }
@@ -2384,31 +2384,31 @@ impl Measurement {
             } else if starts_with(&fields[0], "calibcoeff") {
                 nlines_used += 1;
 
-                let mut a = 0.0_f32;
-                let mut b = 0.0_f32;
-                let mut c = 0.0_f32;
-                let mut d = 0.0_f32;
+                let mut a = 0.0_f64;
+                let mut b = 0.0_f64;
+                let mut c = 0.0_f64;
+                let mut d = 0.0_f64;
                 if let Some(pos) = line.find("a=")
                     && pos + 2 < line.len()
-                    && let Some(v) = parse_float(&line[pos + 2..])
+                    && let Some(v) = parse_double(&line[pos + 2..])
                 {
                     a = v;
                 }
                 if let Some(pos) = line.find("b=")
                     && pos + 2 < line.len()
-                    && let Some(v) = parse_float(&line[pos + 2..])
+                    && let Some(v) = parse_double(&line[pos + 2..])
                 {
                     b = v;
                 }
                 if let Some(pos) = line.find("c=")
                     && pos + 2 < line.len()
-                    && let Some(v) = parse_float(&line[pos + 2..])
+                    && let Some(v) = parse_double(&line[pos + 2..])
                 {
                     c = v;
                 }
                 if let Some(pos) = line.find("d=")
                     && pos + 2 < line.len()
-                    && let Some(v) = parse_float(&line[pos + 2..])
+                    && let Some(v) = parse_double(&line[pos + 2..])
                 {
                     d = v;
                 }
@@ -2422,7 +2422,7 @@ impl Measurement {
                 && starts_with(&fields[1], "offset:")
                 && starts_with(&fields[2], "slope:")
             {
-                let mut vals_map: BTreeMap<String, f32> = BTreeMap::new();
+                let mut vals_map: BTreeMap<String, f64> = BTreeMap::new();
                 vals_map.insert("offset".to_owned(), 0.0);
                 vals_map.insert("slope".to_owned(), 0.0);
                 vals_map.insert("quadratic".to_owned(), 0.0);
@@ -2430,7 +2430,7 @@ impl Measurement {
                 for field in &fields[1..] {
                     let parts = split(field, ": \t");
                     if parts.len() >= 2
-                        && let Some(val) = parse_float(&parts[1])
+                        && let Some(val) = parse_double(&parts[1])
                     {
                         vals_map.insert(parts[0].clone(), val);
                     }
@@ -2504,7 +2504,7 @@ impl Measurement {
                 if newcal
                     .set_default_polynomial(
                         nchannel,
-                        &[0.0_f32, 3000.0_f32 / (nchannel as f32)],
+                        &[0.0_f64, 3000.0_f64 / (nchannel as f64)],
                         &[],
                     )
                     .is_ok()
@@ -2523,21 +2523,21 @@ impl Measurement {
         }
 
         if self.contained_neutron {
-            self.neutron_counts = vec![self.neutron_counts_sum as f32];
+            self.neutron_counts = vec![self.neutron_counts_sum];
         }
 
         if let Some(ref gc) = self.gamma_counts {
             for &f in gc.iter() {
-                self.gamma_count_sum += f64::from(f);
+                self.gamma_count_sum += f;
             }
         }
 
-        if self.real_time > f32::EPSILON && self.live_time.abs() < f32::EPSILON {
+        if self.real_time > f64::EPSILON && self.live_time.abs() < f64::EPSILON {
             self.live_time = self.real_time;
             self.parse_warnings.push(
                 "Measurement did not contain Live Time, so setting this to Real Time".to_owned(),
             );
-        } else if self.live_time > f32::EPSILON && self.real_time.abs() < f32::EPSILON {
+        } else if self.live_time > f64::EPSILON && self.real_time.abs() < f64::EPSILON {
             self.real_time = self.live_time;
             self.parse_warnings.push(
                 "Measurement did not contain Real Time, so setting this to Live Time".to_owned(),
@@ -2605,13 +2605,13 @@ impl Measurement {
         }
 
         let mut fline = Vec::new();
-        if !split_to_floats(&line, &mut fline) || fline.len() != 4 {
+        if !split_to_doubles(&line, &mut fline) || fline.len() != 4 {
             return Err(SpecUtilsError::SpecFile(String::new()));
         }
 
         let eqn = fline[1..].to_vec();
         let realtime = fline[0];
-        if realtime < -f32::EPSILON {
+        if realtime < -f64::EPSILON {
             return Err(SpecUtilsError::SpecFile(String::new()));
         }
 
@@ -2619,7 +2619,7 @@ impl Measurement {
             return Err(SpecUtilsError::SpecFile(String::new()));
         }
 
-        if !split_to_floats(&line, &mut fline) {
+        if !split_to_doubles(&line, &mut fline) {
             return Err(SpecUtilsError::SpecFile(String::new()));
         }
 
@@ -2636,12 +2636,12 @@ impl Measurement {
             let mut channelnum = fline[0];
             let counts0 = fline[1];
 
-            if channelnum.abs() > f32::EPSILON
-                && (f64::from(channelnum) - 1.0).abs() > f64::from(f32::EPSILON)
+            if channelnum.abs() > f64::EPSILON
+                && (channelnum - 1.0).abs() > f64::EPSILON
             {
                 return Err(SpecUtilsError::SpecFile(String::new()));
             }
-            if counts0 < -f32::EPSILON {
+            if counts0 < -f64::EPSILON {
                 return Err(SpecUtilsError::SpecFile(String::new()));
             }
 
@@ -2655,7 +2655,7 @@ impl Measurement {
                 if line.is_empty() {
                     continue;
                 }
-                if !split_to_floats(&line, &mut fline) || fline.len() != 2 {
+                if !split_to_doubles(&line, &mut fline) || fline.len() != 2 {
                     return Err(SpecUtilsError::SpecFile(String::new()));
                 }
                 if (channelnum + 1.0 - fline[0]).abs() > 0.9 {
@@ -2680,7 +2680,7 @@ impl Measurement {
         self.contained_neutron = false;
         self.neutron_counts.clear();
         self.neutron_counts_sum = 0.0;
-        self.gamma_count_sum = counts.iter().map(|&f| f64::from(f)).sum();
+        self.gamma_count_sum = counts.iter().copied().sum();
         self.gamma_counts = Some(Arc::new(counts));
 
         Ok(())
@@ -2731,12 +2731,12 @@ impl Measurement {
         write!(
             ostr,
             "LiveTime: {} seconds{ENDLINE}",
-            fmt_cpp_g6(f64::from(self.live_time))
+            fmt_cpp_g6(self.live_time)
         )?;
         write!(
             ostr,
             "RealTime: {} seconds{ENDLINE}",
-            fmt_cpp_g6(f64::from(self.real_time))
+            fmt_cpp_g6(self.real_time)
         )?;
         write!(ostr, "SampleNumber: {}{ENDLINE}", self.sample_number)?;
         if !self.detector_name.is_empty() {
@@ -2782,7 +2782,7 @@ impl Measurement {
             if i != 0 {
                 write!(ostr, " ")?;
             }
-            write!(ostr, "{}", fmt_cpp_g6(f64::from(c)))?;
+            write!(ostr, "{}", fmt_cpp_g6(c))?;
         }
         write!(ostr, "{ENDLINE}")?;
 
@@ -2812,13 +2812,13 @@ impl Measurement {
                 {
                     e
                 } else {
-                    i as f32
+                    i as f64
                 };
                 write!(
                     ostr,
                     "{i} {} {}{ENDLINE}",
-                    fmt_cpp_g6(f64::from(energy_or_ch)),
-                    fmt_cpp_g6(f64::from(count))
+                    fmt_cpp_g6(energy_or_ch),
+                    fmt_cpp_g6(count)
                 )?;
             }
         }
@@ -2849,8 +2849,8 @@ impl Measurement {
                 write!(
                     ostr,
                     "{},{}{ENDLINE}",
-                    fmt_cpp_g6(f64::from(energy)),
-                    fmt_cpp_g6(f64::from(count))
+                    fmt_cpp_g6(energy),
+                    fmt_cpp_g6(count)
                 )?;
             }
         } else if has_energies {
@@ -2859,7 +2859,7 @@ impl Measurement {
             write!(ostr, "Channel, Data{ENDLINE}")?;
             if let Some(ref gc) = self.gamma_counts {
                 for (i, &count) in gc.iter().enumerate() {
-                    write!(ostr, "{i},{}{ENDLINE}", fmt_cpp_g6(f64::from(count)))?;
+                    write!(ostr, "{i},{}{ENDLINE}", fmt_cpp_g6(count))?;
                 }
             }
         }
@@ -2899,8 +2899,8 @@ fn radassist_field_as_double(fields: &[String], index: usize) -> Result<f64> {
 }
 
 struct RadAssistTable {
-    energies: Vec<f32>,
-    counts: Vec<Vec<f32>>,
+    energies: Vec<f64>,
+    counts: Vec<Vec<f64>>,
     num_invalid_counts: usize,
 }
 
@@ -2910,8 +2910,8 @@ fn radassist_read_spectrum_table<R: BufRead + Seek>(
     fields: &mut Vec<String>,
     ncols: usize,
 ) -> Result<RadAssistTable> {
-    let mut energies: Vec<f32> = Vec::new();
-    let mut counts: Vec<Vec<f32>> = vec![Vec::new(); ncols];
+    let mut energies: Vec<f64> = Vec::new();
+    let mut counts: Vec<Vec<f64>> = vec![Vec::new(); ncols];
     let mut num_invalid_counts = 0usize;
 
     while radassist_next_line(reader, line, fields)? && !line.is_empty() {
@@ -2923,15 +2923,15 @@ fn radassist_read_spectrum_table<R: BufRead + Seek>(
                 "Unexpected channel number".to_owned(),
             ));
         }
-        energies.push(radassist_field_as_double(fields, 1)? as f32);
+        energies.push(radassist_field_as_double(fields, 1)? as f64);
         for (col, col_counts) in counts.iter_mut().enumerate().take(ncols) {
             let value = if let Some(f) = fields.get(2 + col)
-                && let Some(v) = parse_float(f)
+                && let Some(v) = parse_double(f)
             {
                 v
             } else {
                 num_invalid_counts += 1;
-                0.0_f32
+                0.0_f64
             };
             col_counts.push(value);
         }
@@ -3111,7 +3111,7 @@ mod tests {
              Ch, En (keV), Det1, Det2, Sum\n",
         );
         for ch in 0..32 {
-            let e = (ch as f32) * 3.0;
+            let e = (ch as f64) * 3.0;
             let c1 = if ch == 0 { 50_000_000 } else { ch + 1 };
             let c2 = if ch == 0 { 50_000_000 } else { (ch + 1) * 2 };
             let _ = writeln!(full, "{ch}, {e:.1}, {c1}, {c2}, {}", c1 + c2);
@@ -3129,7 +3129,7 @@ mod tests {
         // Short RadAssist export
         let mut short = String::from("Ch, En (keV), Last Sample, Selection\n");
         for ch in 0..32 {
-            let e = (ch as f32) * 3.0;
+            let e = (ch as f64) * 3.0;
             let c1 = if ch == 0 { 30_000_000 } else { ch + 2 };
             let c2 = if ch == 0 { 60_000_000 } else { ch + 4 };
             let _ = writeln!(short, "{ch}, {e:.1}, {c1}, {c2}");
@@ -3158,7 +3158,7 @@ mod tests {
         let mut line2 = String::from("Energy[keV]");
         for ch in 0..128 {
             let _ = write!(line1, ",{ch}");
-            let _ = write!(line2, ",{:.1}", (ch as f32) * 3.0);
+            let _ = write!(line2, ",{:.1}", (ch as f64) * 3.0);
         }
         line1.push('\n');
         line2.push('\n');

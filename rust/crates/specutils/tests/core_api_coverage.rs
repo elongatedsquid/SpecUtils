@@ -32,9 +32,9 @@ fn make_meas(
     det_name: &str,
     sample: i32,
     nchan: usize,
-    lt: f32,
-    rt: f32,
-    scale: f32,
+    lt: f64,
+    rt: f64,
+    scale: f64,
     start_us: i64,
     cal: Arc<EnergyCalibration>,
 ) -> Measurement {
@@ -46,13 +46,13 @@ fn make_meas(
     m.set_source_type(SourceType::Foreground);
     m.set_occupancy_status(OccupancyStatus::Occupied);
     m.set_pcf_tag(7);
-    let counts: Vec<f32> = (0..nchan).map(|i| ((i + 1) as f32) * scale).collect();
+    let counts: Vec<f64> = (0..nchan).map(|i| ((i + 1) as f64) * scale).collect();
     m.set_gamma_counts(Some(Arc::new(counts)), lt, rt);
     m.set_energy_calibration(cal).unwrap();
     m
 }
 
-fn poly_cal(nchan: usize, coeffs: &[f32], dev_pairs: &[(f32, f32)]) -> Arc<EnergyCalibration> {
+fn poly_cal(nchan: usize, coeffs: &[f64], dev_pairs: &[(f64, f64)]) -> Arc<EnergyCalibration> {
     let mut c = EnergyCalibration::new();
     c.set_polynomial(nchan, coeffs, dev_pairs).unwrap();
     Arc::new(c)
@@ -265,7 +265,7 @@ fn test_measurement_full_api_rebin_combine_truncate_and_integrals() {
     assert_eq!(m_frf.num_gamma_channels(), 59);
 
     // LowerChannelEdge truncate
-    let lower_e: Vec<f32> = (0..=64).map(|i| (i as f32) * 10.0).collect();
+    let lower_e: Vec<f64> = (0..=64).map(|i| (i as f64) * 10.0).collect();
     let mut lce_cal = EnergyCalibration::new();
     lce_cal.set_lower_channel_energy(64, lower_e).unwrap();
     let mut m_lce = m.clone();
@@ -890,7 +890,7 @@ fn test_cleanup_detector_type_inference_and_sample_reordering() {
 
     let mut lce_c = EnergyCalibration::new();
     lce_c
-        .set_lower_channel_energy(64, (0..=64).map(|i| (i as f32) * 11.0).collect())
+        .set_lower_channel_energy(64, (0..=64).map(|i| (i as f64) * 11.0).collect())
         .unwrap();
     let mut lce_buf = Vec::new();
     write_calp_file(&mut lce_buf, &lce_c, "").unwrap();
@@ -902,7 +902,7 @@ fn test_cleanup_detector_type_inference_and_sample_reordering() {
 #[test]
 fn test_energy_calibration_all_models_conversions_and_calp() {
     let dps = vec![
-        (60.0_f32, -5.0_f32),
+        (60.0_f64, -5.0_f64),
         (661.7, 2.0),
         (1460.8, 0.0),
         (2614.5, 8.0),
@@ -992,7 +992,7 @@ fn test_energy_calibration_all_models_conversions_and_calp() {
     let c_frf = energy_cal_combine_channels(&frf, 2).unwrap();
     assert_eq!(c_frf.num_channels(), 128);
     let mut lce = EnergyCalibration::new();
-    lce.set_lower_channel_energy(64, (0..=64).map(|i| (i as f32) * 10.0).collect())
+    lce.set_lower_channel_energy(64, (0..=64).map(|i| (i as f64) * 10.0).collect())
         .unwrap();
     let c_lce = energy_cal_combine_channels(&lce, 2).unwrap();
     assert_eq!(c_lce.num_channels(), 32);
@@ -1042,7 +1042,7 @@ fn test_energy_calibration_all_models_conversions_and_calp() {
     assert!(empty.upper_energy().is_err());
     assert!(empty.set_polynomial(0, &[0.0, 1.0], &[]).is_err());
     assert!(empty.set_polynomial(64, &[0.0], &[]).is_err());
-    assert!(empty.set_polynomial(64, &[0.0, f32::NAN], &[]).is_err());
+    assert!(empty.set_polynomial(64, &[0.0, f64::NAN], &[]).is_err());
     assert!(
         empty
             .set_full_range_fraction(0, &[0.0, 3000.0], &[])
@@ -1083,7 +1083,7 @@ fn test_location_state_full_xml_roundtrip_and_equal_enough() {
     assert_eq!(rel_cart.distance(), 0.0);
     rel_cart.from_cartesian(3.0, 4.0, 5.0);
     assert_eq!(rel_cart.coord_type, CoordinateType::Cartesian);
-    assert!((rel_cart.distance() - (50.0_f32).sqrt()).abs() < 1e-4);
+    assert!((rel_cart.distance() - (50.0_f64).sqrt()).abs() < 1e-4);
     assert!(rel_cart.azimuth().is_finite());
     assert!(rel_cart.inclination().is_finite());
 
@@ -1114,7 +1114,7 @@ fn test_location_state_full_xml_roundtrip_and_equal_enough() {
     // Polar relative location XML roundtrip
     let ls_pol = LocationState {
         state_type: StateType::Item,
-        speed: f32::NAN,
+        speed: f64::NAN,
         geo_location: None,
         orientation: None,
         relative_location: Some(Arc::new(rel_pol)),

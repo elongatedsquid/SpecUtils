@@ -530,7 +530,7 @@ impl SpecFile {
                     }
                     work += (part_slices.len() * sum_counts.len()) as u64;
                     for (ch, &sc) in sum_counts.iter().enumerate() {
-                        let mut ch_sum = 0.0_f32;
+                        let mut ch_sum = 0.0_f64;
                         for pc in &part_slices {
                             ch_sum += pc[ch];
                         }
@@ -801,9 +801,9 @@ impl SpecFile {
                         Arc::clone(existing)
                     } else {
                         let nbinf = if nchannel > 1 {
-                            (nchannel - 1) as f32
+                            (nchannel - 1) as f64
                         } else {
-                            1.0_f32
+                            1.0_f64
                         };
                         let mut c = EnergyCalibration::new();
                         c.set_default_polynomial(nchannel, &[0.0, 3000.0 / nbinf], &[])?;
@@ -944,11 +944,11 @@ impl SpecFile {
         let mut nbins = 0usize;
         let mut all_same_num_bins = true;
         let mut pt_num_items = 0usize;
-        let mut pt_average_real_time = 0.0_f32;
+        let mut pt_average_real_time = 0.0_f64;
 
         self.sample_numbers.clear();
         self.sample_to_measurements.clear();
-        let mut samplenum_to_starttime: BTreeMap<i32, (TimePoint, f32)> = BTreeMap::new();
+        let mut samplenum_to_starttime: BTreeMap<i32, (TimePoint, f64)> = BTreeMap::new();
         let mut ngamma_meas = 0usize;
 
         for (measn, meas) in self.measurements.iter().enumerate() {
@@ -975,14 +975,14 @@ impl SpecFile {
             // Note: preserves C++ check (RadiaCodeCsI10 checked twice + RadiaCodeGAGG10)
             let is_rc_short = (self.detector_type == DetectorType::RadiaCodeCsI10
                 || self.detector_type == DetectorType::RadiaCodeGAGG10)
-                && f64::from(meas.real_time) < 125.0;
+                && meas.real_time < 125.0;
 
             if meas.source_type != SourceType::IntrinsicActivity
                 && meas.sample_number >= 0
-                && f64::from(meas.live_time) > 1.0e-8
-                && f64::from(meas.real_time) > 1.0e-8
+                && meas.live_time > 1.0e-8
+                && meas.real_time > 1.0e-8
                 && meas.derived_data_properties == 0
-                && (f64::from(meas.real_time) < 15.0 || is_rc_short)
+                && (meas.real_time < 15.0 || is_rc_short)
             {
                 pt_num_items += 1;
                 pt_average_real_time += meas.real_time;
@@ -999,7 +999,7 @@ impl SpecFile {
         if self.sample_numbers.len() < 5 || self.detector_numbers.is_empty() {
             is_passthrough = false;
         }
-        if f64::from(pt_average_real_time) <= 1.0e-8 {
+        if pt_average_real_time <= 1.0e-8 {
             is_passthrough = false;
         }
         is_passthrough = is_passthrough
@@ -1009,11 +1009,11 @@ impl SpecFile {
         if !is_passthrough && samplenum_to_starttime.len() > 20 {
             let mut n_not_adjacent = 0i32;
             let mut n_adjacent = 0i32;
-            let entries: Vec<(TimePoint, f32)> = samplenum_to_starttime.values().copied().collect();
+            let entries: Vec<(TimePoint, f64)> = samplenum_to_starttime.values().copied().collect();
             for win in entries.windows(2) {
                 let (st, rt) = win[0];
                 let (next_st, _) = win[1];
-                let duration_us = (f64::from(rt) * 1.0e6) as i64;
+                let duration_us = (rt * 1.0e6) as i64;
                 let diff = (st.0 + duration_us - next_st.0).abs();
                 if diff < duration_us / 100 {
                     n_adjacent += 1;
@@ -1040,8 +1040,8 @@ impl SpecFile {
                 self.properties_flags |= measurement_properties::HAS_COMMON_BINNING;
             } else {
                 let mut nbin = 0usize;
-                let mut min_energy = 99_999.9_f32;
-                let mut max_energy = -99_999.9_f32;
+                let mut min_energy = 99_999.9_f64;
+                let mut max_energy = -99_999.9_f64;
                 for m in &self.measurements {
                     nbin = nbin.max(m.num_gamma_channels());
                     if m.energy_calibration.cal_type() != EnergyCalType::InvalidEquationType {
@@ -1053,7 +1053,7 @@ impl SpecFile {
                     if nbin < 2 {
                         return Err(SpecUtilsError::SpecFile("Too few bins to rebin".to_owned()));
                     }
-                    let channel_width = (max_energy - min_energy) / (nbin - 1) as f32;
+                    let channel_width = (max_energy - min_energy) / (nbin - 1) as f64;
                     let mut new_cal = EnergyCalibration::new();
                     new_cal.set_polynomial(nbin, &[min_energy, channel_width], &[])?;
                     let new_cal = Arc::new(new_cal);
@@ -1938,7 +1938,7 @@ impl SpecFile {
         }
 
         let has_common = (self.properties_flags & measurement_properties::HAS_COMMON_BINNING) != 0;
-        let energy_range = |cal: &Option<Arc<EnergyCalibration>>| -> f32 {
+        let energy_range = |cal: &Option<Arc<EnergyCalibration>>| -> f64 {
             cal.as_ref().map_or(0.0, |c| {
                 c.upper_energy().unwrap_or(0.0) - c.lower_energy().unwrap_or(0.0)
             })
@@ -2055,8 +2055,8 @@ impl SpecFile {
         let mut source_types = BTreeSet::new();
         let mut remarks = BTreeSet::new();
         let mut first_gamma_meas: Option<&Measurement> = None;
-        let mut common_spectra: Vec<&Arc<Vec<f32>>> = Vec::new();
-        type CalGroup<'a> = (Arc<EnergyCalibration>, Vec<&'a Arc<Vec<f32>>>);
+        let mut common_spectra: Vec<&Arc<Vec<f64>>> = Vec::new();
+        type CalGroup<'a> = (Arc<EnergyCalibration>, Vec<&'a Arc<Vec<f64>>>);
         let mut cal_groups: Vec<CalGroup<'_>> = Vec::new();
 
         for &sample_number in sample_numbers {
@@ -2072,7 +2072,7 @@ impl SpecFile {
                 if data_h.neutron_counts.len() < meas.neutron_counts.len() {
                     data_h
                         .neutron_counts
-                        .resize(meas.neutron_counts.len(), 0.0_f32);
+                        .resize(meas.neutron_counts.len(), 0.0_f64);
                 }
                 for (dst, &src) in data_h
                     .neutron_counts
@@ -2168,7 +2168,7 @@ impl SpecFile {
 
         if all_binning_same {
             let spec_size = common_spectra.first().map_or(0, |s| s.len());
-            let mut result_vec = vec![0.0_f32; spec_size];
+            let mut result_vec = vec![0.0_f64; spec_size];
             for spec in &common_spectra {
                 let nsum = spec_size.min(spec.len());
                 for i in 0..nsum {
@@ -2197,7 +2197,7 @@ impl SpecFile {
             data_h.gamma_counts = Some(Arc::new(result_vec));
         } else {
             let spec_size = ene_cal.num_channels();
-            let mut summed_counts = vec![0.0_f32; spec_size];
+            let mut summed_counts = vec![0.0_f64; spec_size];
             let out_energies = ene_cal.channel_energies().ok_or_else(|| {
                 SpecUtilsError::SpecFile("sum_measurements: missing output energies".to_owned())
             })?;

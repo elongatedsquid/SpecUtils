@@ -14,13 +14,13 @@ use crate::energy_calibration::EnergyCalibration;
 use crate::spec_file::SpecFile;
 use crate::spec_file::enums::cleanup_flags;
 use crate::spec_file::measurement::Measurement;
-use crate::string_algo::{ireplace_all, is_c_space, split_to_floats, trim};
+use crate::string_algo::{ireplace_all, is_c_space, split_to_doubles, trim};
 
 const MAX_TKA_FILE_SIZE: u64 = 512 * 1024;
 const MAX_TKA_LINE_READ: usize = 128;
 
-/// Parses one `f32` from `s` matching C++ `std::stringstream >> float` semantics.
-fn parse_sstream_f32(s: &str) -> Option<f32> {
+/// Parses one `f64` from `s` matching C++ `std::stringstream >> float` semantics.
+fn parse_sstream_f64(s: &str) -> Option<f64> {
     let bytes = s.as_bytes();
     let mut start = 0usize;
     while start < bytes.len() && is_c_space(bytes[start]) {
@@ -72,14 +72,14 @@ fn parse_sstream_f32(s: &str) -> Option<f32> {
         }
     }
 
-    let val: f32 = s[start..i].parse().ok()?;
+    let val: f64 = s[start..i].parse().ok()?;
     if val.is_infinite() || (val == 0.0 && has_nonzero) {
         return None;
     }
     Some(val)
 }
 
-fn write_tka_float<W: Write>(output: &mut W, val: f32) -> std::io::Result<()> {
+fn write_tka_float<W: Write>(output: &mut W, val: f64) -> std::io::Result<()> {
     if val.is_nan() {
         output.write_all(b"nan")
     } else if val.is_infinite() {
@@ -90,7 +90,7 @@ fn write_tka_float<W: Write>(output: &mut W, val: f32) -> std::io::Result<()> {
         }
     } else if val == 0.0 {
         output.write_all(b"0")
-    } else if val.abs() >= 1.0e12_f32 || val.abs() < 1.0e-5_f32 {
+    } else if val.abs() >= 1.0e12_f64 || val.abs() < 1.0e-5_f64 {
         write!(output, "{val:e}")
     } else {
         write!(output, "{val}")
@@ -187,7 +187,7 @@ impl<'a, R: Read + Seek> SeekableLineReader<'a, R> {
 fn get_next_number<R: Read + Seek>(
     reader: &mut SeekableLineReader<'_, R>,
     georadis_line: &mut String,
-    val: &mut f32,
+    val: &mut f64,
 ) -> std::result::Result<i32, ()> {
     let mut line = String::new();
     if !reader
@@ -224,7 +224,7 @@ fn get_next_number<R: Read + Seek>(
         return Err(());
     }
 
-    let Some(parsed) = parse_sstream_f32(&line) else {
+    let Some(parsed) = parse_sstream_f64(&line) else {
         return Err(());
     };
     *val = parsed;
@@ -282,7 +282,7 @@ impl SpecFile {
         let mut reader = SeekableLineReader::new(input);
         let mut georadis_line = String::new();
 
-        let mut livetime = 0.0_f32;
+        let mut livetime = 0.0_f64;
         loop {
             match get_next_number(&mut reader, &mut georadis_line, &mut livetime)? {
                 1 => break,
@@ -291,7 +291,7 @@ impl SpecFile {
             }
         }
 
-        let mut realtime = 0.0_f32;
+        let mut realtime = 0.0_f64;
         loop {
             match get_next_number(&mut reader, &mut georadis_line, &mut realtime)? {
                 1 => break,
@@ -324,8 +324,8 @@ impl SpecFile {
         }
 
         let mut countssum = 0.0_f64;
-        let mut channel_counts: Vec<f32> = Vec::new();
-        let mut dummy = 0.0_f32;
+        let mut channel_counts: Vec<f64> = Vec::new();
+        let mut dummy = 0.0_f64;
         let mut rval;
         loop {
             rval = get_next_number(&mut reader, &mut georadis_line, &mut dummy)?;
@@ -333,31 +333,31 @@ impl SpecFile {
                 break;
             }
             if rval == 1 {
-                countssum += f64::from(dummy);
+                countssum += dummy;
                 channel_counts.push(dummy);
             }
         }
 
         let is_georadis = rval == 2;
-        let plausible_times = livetime > 0.0_f32
-            && realtime > 0.0_f32
-            && livetime <= 2_592_000.0_f32
-            && realtime <= 2_592_000.0_f32;
+        let plausible_times = livetime > 0.0_f64
+            && realtime > 0.0_f64
+            && livetime <= 2_592_000.0_f64
+            && realtime <= 2_592_000.0_f64;
         let is_tka = is_jac || is_georadis || plausible_times;
 
         if !is_tka {
             channel_counts.splice(0..0, [livetime, realtime]);
-            countssum += f64::from(livetime);
-            countssum += f64::from(realtime);
-            livetime = 0.0_f32;
-            realtime = 0.0_f32;
+            countssum += livetime;
+            countssum += realtime;
+            livetime = 0.0_f64;
+            realtime = 0.0_f64;
         }
 
         if channel_counts.len() < 16 {
             return Err(());
         }
 
-        let mut georadis_cal: Vec<f32> = Vec::new();
+        let mut georadis_cal: Vec<f64> = Vec::new();
         let mut warnings: Vec<String> = Vec::new();
         if rval == 2 {
             if !is_special(start_time) {
@@ -365,8 +365,8 @@ impl SpecFile {
             }
 
             ireplace_all(&mut georadis_line, ",", ".");
-            split_to_floats(&georadis_line, &mut georadis_cal);
-            if georadis_cal.len() != 4 || georadis_cal[2] <= 0.0_f32 {
+            split_to_doubles(&georadis_line, &mut georadis_cal);
+            if georadis_cal.len() != 4 || georadis_cal[2] <= 0.0_f64 {
                 return Err(());
             }
 
@@ -380,8 +380,8 @@ impl SpecFile {
                 return Err(());
             }
 
-            let microseconds = livetime.max(realtime) > 4.0_f32 * 3600.0_f32 * 1000.0_f32;
-            let to_seconds = if microseconds { 1.0e-6_f32 } else { 1.0e-3_f32 };
+            let microseconds = livetime.max(realtime) > 4.0_f64 * 3600.0_f64 * 1000.0_f64;
+            let to_seconds = if microseconds { 1.0e-6_f64 } else { 1.0e-3_f64 };
             livetime *= to_seconds;
             realtime *= to_seconds;
             if microseconds {
@@ -393,15 +393,15 @@ impl SpecFile {
             }
         }
 
-        if livetime < 0.0_f32
-            || realtime < 0.0_f32
-            || livetime > 2_592_000.0_f32
-            || realtime > 2_592_000.0_f32
+        if livetime < 0.0_f64
+            || realtime < 0.0_f64
+            || livetime > 2_592_000.0_f64
+            || realtime > 2_592_000.0_f64
         {
             return Err(());
         }
 
-        let swapped_times = livetime > (realtime + f32::EPSILON);
+        let swapped_times = livetime > (realtime + f64::EPSILON);
         if swapped_times {
             std::mem::swap(&mut livetime, &mut realtime);
         }
@@ -435,7 +435,7 @@ impl SpecFile {
                 }
             }
 
-            if georadis_cal[1] != 0.0_f32 || georadis_cal[3] != 0.0_f32 {
+            if georadis_cal[1] != 0.0_f64 || georadis_cal[3] != 0.0_f64 {
                 meas.parse_warnings.push(
                     "The second and fourth values of the calibration line were non-zero, but their \
                      meaning is unknown, so they were ignored."

@@ -176,7 +176,7 @@ impl SpecFile {
                 chntype = read_le_i16_slice(&trailer, 0).ok_or(())?;
             }
 
-            let mut calibcoefs = vec![0.0_f32, 0.0_f32, 0.0_f32];
+            let mut calibcoefs = [0.0_f32, 0.0_f32, 0.0_f32];
             if chntype == -102 && trailer_bytes >= 16 {
                 calibcoefs[0] = read_le_f32_slice(&trailer, 4).ok_or(())?;
                 calibcoefs[1] = read_le_f32_slice(&trailer, 8).ok_or(())?;
@@ -212,48 +212,49 @@ impl SpecFile {
             }
 
             let mut meas = Measurement::new();
-            meas.live_time = live_time;
-            meas.real_time = real_time;
+            meas.live_time = f64::from(live_time);
+            meas.real_time = f64::from(real_time);
             meas.gamma_count_sum = gamma_sum;
 
-            if (f64::from(calibcoefs[0]).abs() < 1.0e-12
-                && f64::from(calibcoefs[1]).abs() < 1.0e-12)
-                || (f64::from(calibcoefs[0]).abs() < 1.0e-12
-                    && (f64::from(calibcoefs[1]) - 1.0).abs() < 1.0e-8)
+            let mut calibcoefs_f64: Vec<f64> = calibcoefs.iter().map(|&c| f64::from(c)).collect();
+            if (calibcoefs_f64[0].abs() < 1.0e-12 && calibcoefs_f64[1].abs() < 1.0e-12)
+                || (calibcoefs_f64[0].abs() < 1.0e-12 && (calibcoefs_f64[1] - 1.0).abs() < 1.0e-8)
             {
                 // Unspecified / identity calibration; leave default.
-            } else if calibcoefs[1] > 1000.0
-                && calibcoefs[1] < 16000.0
-                && calibcoefs[0].abs() < 100.0
+            } else if calibcoefs_f64[1] > 1000.0
+                && calibcoefs_f64[1] < 16000.0
+                && calibcoefs_f64[0].abs() < 100.0
             {
                 // Heuristic detection of Full-Range-Fraction calibration in CHN trailer.
-                if f64::from(calibcoefs[2]).abs() >= 0.25 * f64::from(calibcoefs[1]) {
-                    calibcoefs[2] = 0.0;
+                if calibcoefs_f64[2].abs() >= 0.25 * calibcoefs_f64[1] {
+                    calibcoefs_f64[2] = 0.0;
                 }
                 let mut newcal = EnergyCalibration::new();
-                match newcal.set_full_range_fraction(channel_data.len(), &calibcoefs, &[]) {
+                match newcal.set_full_range_fraction(channel_data.len(), &calibcoefs_f64, &[]) {
                     Ok(()) => meas.energy_calibration = Arc::new(newcal),
                     Err(e) => meas
                         .parse_warnings
                         .push(format!("Invalid FRF energy cal: {e}")),
                 }
-            } else if calibcoefs[1] < 1000.0 {
+            } else if calibcoefs_f64[1] < 1000.0 {
                 let mut newcal = EnergyCalibration::new();
-                match newcal.set_polynomial(channel_data.len(), &calibcoefs, &[]) {
+                match newcal.set_polynomial(channel_data.len(), &calibcoefs_f64, &[]) {
                     Ok(()) => meas.energy_calibration = Arc::new(newcal),
                     Err(e) => meas
                         .parse_warnings
                         .push(format!("Invalid polynomial energy cal: {e}")),
                 }
-            } else if calibcoefs[0] != 0.0 || calibcoefs[1] != 0.0 {
+            } else if calibcoefs_f64[0] != 0.0 || calibcoefs_f64[1] != 0.0 {
                 meas.parse_warnings.push(format!(
                     "Could not identify CHN energy calibration with pars {{{:.6}, {:.6}, {:.6}}}.",
-                    calibcoefs[0], calibcoefs[1], calibcoefs[2]
+                    calibcoefs_f64[0], calibcoefs_f64[1], calibcoefs_f64[2]
                 ));
             }
 
             if !channel_data.is_empty() {
-                meas.gamma_counts = Some(Arc::new(channel_data));
+                meas.gamma_counts = Some(Arc::new(
+                    channel_data.into_iter().map(f64::from).collect(),
+                ));
             }
 
             let mut datestr = format!(
@@ -375,14 +376,14 @@ impl SpecFile {
             } else {
                 0.0
             };
-            let rt50 = (50.0_f64 * f64::from(rt_pos)).min(f64::from(u32::MAX));
+            let rt50 = (50.0_f64 * rt_pos).min(f64::from(u32::MAX));
 
             let lt_pos = if summed.live_time > 0.0 {
                 summed.live_time
             } else {
                 0.0
             };
-            let lt50 = f64::from(50.0_f32 * lt_pos).min(f64::from(u32::MAX));
+            let lt50 = (50.0_f64 * lt_pos).min(f64::from(u32::MAX));
 
             write_le_u32(ostr, rt50 as u32)?;
             write_le_u32(ostr, lt50 as u32)?;
@@ -444,14 +445,14 @@ impl SpecFile {
                 EnergyCalType::LowerChannelEdge | EnergyCalType::InvalidEquationType => Vec::new(),
             };
             if calibcoef.len() < 3 {
-                calibcoef.resize(3, 0.0_f32);
+                calibcoef.resize(3, 0.0_f64);
             }
 
             write_le_i16(ostr, -102)?;
             ostr.write_all(b"00")?;
-            write_le_f32(ostr, calibcoef[0])?;
-            write_le_f32(ostr, calibcoef[1])?;
-            write_le_f32(ostr, calibcoef[2])?;
+            write_le_f32(ostr, calibcoef[0] as f32)?;
+            write_le_f32(ostr, calibcoef[1] as f32)?;
+            write_le_f32(ostr, calibcoef[2] as f32)?;
             write_le_f32(ostr, 0.0)?;
             write_le_f32(ostr, 0.0)?;
             write_le_f32(ostr, 0.0)?;
@@ -509,9 +510,9 @@ mod tests {
     fn chn_roundtrip_and_det_names() {
         let mut sf = SpecFile::new();
         let mut meas = Measurement::new();
-        let mut counts = vec![0.0_f32; 128];
+        let mut counts = vec![0.0_f64; 128];
         for (i, c) in counts.iter_mut().enumerate().skip(2).take(124) {
-            *c = (i as f32) * 3.0;
+            *c = (i as f64) * 3.0;
         }
         meas.set_gamma_counts(Some(Arc::new(counts)), 120.5, 125.0);
         let mut cal = EnergyCalibration::new();
@@ -542,14 +543,17 @@ mod tests {
             "2021-07-04T12:34:56"
         );
         assert_eq!(m.energy_calibration_model(), EnergyCalType::Polynomial);
-        assert_eq!(m.calibration_coeffs(), &[-2.0_f32, 3.5, 0.001]);
+        assert_eq!(m.calibration_coeffs().len(), 3);
+        assert!((m.calibration_coeffs()[0] - (-2.0)).abs() < 1e-6);
+        assert!((m.calibration_coeffs()[1] - 3.5).abs() < 1e-6);
+        assert!((m.calibration_coeffs()[2] - 0.001).abs() < 1e-6);
     }
 
     #[test]
     fn chn_zero_channels_header_and_rewind() {
         let mut sf = SpecFile::new();
         let mut meas = Measurement::new();
-        meas.set_gamma_counts(Some(Arc::new(vec![5.0_f32; 128])), 10.0, 12.0);
+        meas.set_gamma_counts(Some(Arc::new(vec![5.0_f64; 128])), 10.0, 12.0);
         sf.add_measurement(meas, true).unwrap();
 
         let mut buf = Vec::new();

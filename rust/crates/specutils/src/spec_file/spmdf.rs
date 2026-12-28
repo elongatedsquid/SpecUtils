@@ -15,22 +15,22 @@ use crate::spec_file::SpecFile;
 use crate::spec_file::enums::{OccupancyStatus, SourceType, cleanup_flags};
 use crate::spec_file::measurement::Measurement;
 use crate::string_algo::{
-    iequals_ascii, parse_float, parse_int, split, split_to_floats, starts_with, trim,
+    iequals_ascii, parse_double, parse_int, split, split_to_doubles, starts_with, trim,
 };
 
 #[inline]
-fn f32_key_bits(v: f32) -> u32 {
+fn f32_key_bits(v: f64) -> u64 {
     if v == 0.0 {
-        0.0_f32.to_bits()
+        0.0_f64.to_bits()
     } else {
         v.to_bits()
     }
 }
 
-type DevPairsMap = BTreeMap<String, Vec<(f32, f32)>>;
-type EnergyCalKey = (usize, Vec<u32>, Vec<(u32, u32)>);
+type DevPairsMap = BTreeMap<String, Vec<(f64, f64)>>;
+type EnergyCalKey = (usize, Vec<u64>, Vec<(u64, u64)>);
 
-fn make_energy_cal_key(nchannel: usize, coeffs: &[f32], devpairs: &[(f32, f32)]) -> EnergyCalKey {
+fn make_energy_cal_key(nchannel: usize, coeffs: &[f64], devpairs: &[(f64, f64)]) -> EnergyCalKey {
     (
         nchannel,
         coeffs.iter().map(|&c| f32_key_bits(c)).collect(),
@@ -54,7 +54,7 @@ struct DailyFileS1Info {
     det_type_str: String,
     app_type_str: String,
     nchannels: i32,
-    calibcoefs: Vec<f32>,
+    calibcoefs: Vec<f64>,
     is_default_coefs: bool,
     algorithm_version: String,
     parameters: Vec<S1Param>,
@@ -66,8 +66,8 @@ struct DailyFileEndRecord {
     occupancy_number: i32,
     last_start_time: TimePoint,
     icd1_file_name: String,
-    entry_speed: f32,
-    exit_speed: f32,
+    entry_speed: f64,
+    exit_speed: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,34 +79,34 @@ enum AnalyzedBgType {
 #[derive(Debug, Clone)]
 struct DailyFileAnalyzedBackground {
     bg_type: AnalyzedBgType,
-    real_time: f32,
-    spectrum: Arc<Vec<f32>>,
+    real_time: f64,
+    spectrum: Arc<Vec<f64>>,
 }
 
 #[derive(Debug, Clone)]
 struct DailyFileNeutronSignal {
     num_time_slices_aggregated: i32,
     time_chunk_number: i32,
-    counts: Vec<f32>,
+    counts: Vec<f64>,
 }
 
 #[derive(Debug, Clone)]
 struct DailyFileGammaSignal {
     detector_name: String,
     time_chunk_number: i32,
-    spectrum: Arc<Vec<f32>>,
+    spectrum: Arc<Vec<f64>>,
 }
 
 #[derive(Debug, Clone)]
 struct DailyFileGammaBackground {
     detector_name: String,
-    spectrum: Arc<Vec<f32>>,
+    spectrum: Arc<Vec<f64>>,
 }
 
 #[derive(Debug, Clone)]
 struct DailyFileNeutronBackground {
-    real_time: f32,
-    counts: Vec<f32>,
+    real_time: f64,
+    counts: Vec<f64>,
 }
 
 fn parse_s1_info(line: &str) -> Option<DailyFileS1Info> {
@@ -151,7 +151,7 @@ fn parse_s1_info(line: &str) -> Option<DailyFileS1Info> {
     }
 
     // Default energy calibration parameters so deviation pair information can be preserved.
-    let calibcoefs = vec![0.0_f32, 3225.0_f32 / ((nchannels - 1).max(1) as f32)];
+    let calibcoefs = vec![0.0_f64, 3225.0_f64 / ((nchannels - 1).max(1) as f64)];
 
     Some(DailyFileS1Info {
         det_type_str,
@@ -180,8 +180,8 @@ fn parse_s2_info(line: &str) -> DevPairsMap {
         }
 
         if field.as_bytes()[0].is_ascii_digit() {
-            let energy = parse_float(field).unwrap_or(0.0);
-            let offset = parse_float(nextfield).unwrap_or(0.0);
+            let energy = parse_double(field).unwrap_or(0.0);
+            let offset = parse_double(nextfield).unwrap_or(0.0);
             answer
                 .entry(detname.clone())
                 .or_default()
@@ -212,15 +212,15 @@ fn parse_end_record(line: &str) -> Option<DailyFileEndRecord> {
         time_from_string(fields[3].clone(), DateParseEndianType::MiddleEndianFirst);
     let icd1_file_name = fields[4].clone();
 
-    let mut entry_speed = f32::NAN;
-    let mut exit_speed = f32::NAN;
+    let mut entry_speed = f64::NAN;
+    let mut exit_speed = f64::NAN;
     if fields.len() > 5
-        && let Some(v) = parse_float(&fields[5])
+        && let Some(v) = parse_double(&fields[5])
     {
         entry_speed = v;
     }
     if fields.len() > 6 {
-        if let Some(v) = parse_float(&fields[6]) {
+        if let Some(v) = parse_double(&fields[6]) {
             exit_speed = v;
         }
     } else {
@@ -250,18 +250,18 @@ fn parse_analyzed_background(line: &str) -> Option<DailyFileAnalyzedBackground> 
         return None;
     };
 
-    let real_time = parse_float(&line[pos2 + 1..]).unwrap_or(0.0);
+    let real_time = parse_double(&line[pos2 + 1..]).unwrap_or(0.0);
     let pos3 = pos2 + 1 + line[pos2 + 1..].find(',')?;
 
     let spectrum = if bg_type == AnalyzedBgType::Neutrons {
-        let nneut = parse_float(&line[pos3 + 1..]).unwrap_or(0.0);
+        let nneut = parse_double(&line[pos3 + 1..]).unwrap_or(0.0);
         vec![nneut]
     } else {
         if line.len() < pos3 + 3 {
             return None;
         }
         let mut spec = Vec::new();
-        if !split_to_floats(&line[pos3 + 1..], &mut spec) {
+        if !split_to_doubles(&line[pos3 + 1..], &mut spec) {
             return None;
         }
         spec
@@ -277,7 +277,7 @@ fn parse_analyzed_background(line: &str) -> Option<DailyFileAnalyzedBackground> 
 fn parse_neutron_signal(line: &str) -> Option<DailyFileNeutronSignal> {
     let pos = line.find(',')?;
     let mut vals = Vec::new();
-    if !split_to_floats(&line[pos + 1..], &mut vals)
+    if !split_to_doubles(&line[pos + 1..], &mut vals)
         || vals.len() < 2
         || !vals[0].is_finite()
         || !vals[1].is_finite()
@@ -285,7 +285,7 @@ fn parse_neutron_signal(line: &str) -> Option<DailyFileNeutronSignal> {
         return None;
     }
 
-    if !(0.0_f32..=1.0e6_f32).contains(&vals[0]) || !(-999.0_f32..=999.0_f32).contains(&vals[1]) {
+    if !(0.0_f64..=1.0e6_f64).contains(&vals[0]) || !(-999.0_f64..=999.0_f64).contains(&vals[1]) {
         return None;
     }
 
@@ -308,7 +308,7 @@ fn parse_gamma_signal(line: &str) -> Option<DailyFileGammaSignal> {
     }
 
     let mut spectrum = Vec::new();
-    if !split_to_floats(&line[pos3 + 1..], &mut spectrum) || spectrum.len() < 2 {
+    if !split_to_doubles(&line[pos3 + 1..], &mut spectrum) || spectrum.len() < 2 {
         return None;
     }
 
@@ -325,7 +325,7 @@ fn parse_gamma_background(line: &str) -> Option<DailyFileGammaBackground> {
     let detector_name = line[pos1 + 1..pos2].to_owned();
 
     let mut spectrum = Vec::new();
-    if !split_to_floats(&line[pos2 + 1..], &mut spectrum) || spectrum.len() < 2 {
+    if !split_to_doubles(&line[pos2 + 1..], &mut spectrum) || spectrum.len() < 2 {
         return None;
     }
 
@@ -338,10 +338,10 @@ fn parse_gamma_background(line: &str) -> Option<DailyFileGammaBackground> {
 fn parse_neutron_background(line: &str) -> Option<DailyFileNeutronBackground> {
     let pos1 = line.find(',')?;
     let pos2 = pos1 + 1 + line[pos1 + 1..].find(',')?;
-    let real_time = parse_float(&line[pos1 + 1..]).unwrap_or(0.0);
+    let real_time = parse_double(&line[pos1 + 1..]).unwrap_or(0.0);
 
     let mut counts = Vec::new();
-    if !split_to_floats(&line[pos2 + 1..], &mut counts) || counts.len() < 2 {
+    if !split_to_doubles(&line[pos2 + 1..], &mut counts) || counts.len() < 2 {
         return None;
     }
 
@@ -703,19 +703,19 @@ impl SpecFile {
 
                     meas.remarks
                         .push("Analyzed Background (sum over all detectors".to_owned());
-                    let rt = 0.1_f32 * (det_name_to_num.len() as f32) * gb.real_time;
+                    let rt = 0.1_f64 * (det_name_to_num.len() as f64) * gb.real_time;
                     meas.real_time = rt;
                     meas.live_time = rt;
 
                     if let Some(nb) = neutback {
                         meas.neutron_counts = nb.spectrum.as_ref().clone();
                         meas.neutron_counts_sum =
-                            meas.neutron_counts.iter().map(|&f| f64::from(f)).sum();
+                            meas.neutron_counts.iter().copied().sum();
                         meas.neutron_live_time = nb.real_time;
                         meas.contained_neutron = true;
                     }
 
-                    meas.gamma_count_sum = gb.spectrum.iter().map(|&f| f64::from(f)).sum();
+                    meas.gamma_count_sum = gb.spectrum.iter().copied().sum();
                     signal_measurements.push(Arc::new(meas));
                 }
 
@@ -752,7 +752,7 @@ impl SpecFile {
 
                     let loc = LocationState {
                         state_type: StateType::Instrument,
-                        speed: 0.5_f32 * (endrecord.entry_speed + endrecord.exit_speed),
+                        speed: 0.5_f64 * (endrecord.entry_speed + endrecord.exit_speed),
                         ..LocationState::default()
                     };
                     meas.location = Some(Arc::new(loc));
@@ -765,18 +765,18 @@ impl SpecFile {
                         .push(format!("Occupancy Number: {}", endrecord.occupancy_number));
 
                     max_occupancy_num = max_occupancy_num.max(endrecord.occupancy_number);
-                    meas.gamma_count_sum = gamma.spectrum.iter().map(|&f| f64::from(f)).sum();
+                    meas.gamma_count_sum = gamma.spectrum.iter().copied().sum();
 
                     meas.contained_neutron = false;
-                    meas.live_time = 1.0_f32;
-                    meas.real_time = 1.0_f32;
+                    meas.live_time = 1.0_f64;
+                    meas.real_time = 1.0_f64;
                     if let Some(n) = neut {
-                        let t = 0.1_f32 * (n.num_time_slices_aggregated as f32);
+                        let t = 0.1_f64 * (n.num_time_slices_aggregated as f64);
                         meas.live_time = t;
                         meas.real_time = t;
                         if det_num >= 0 && (det_num as usize) < n.counts.len() {
                             let nc = n.counts[det_num as usize];
-                            meas.neutron_counts_sum = f64::from(nc);
+                            meas.neutron_counts_sum = nc;
                             meas.neutron_counts = vec![nc];
                             meas.contained_neutron = true;
                         } else {
@@ -784,13 +784,13 @@ impl SpecFile {
                         }
                     }
 
-                    let dt_meas_start = meas.real_time * ((total_chunks - 1) as f32);
-                    let timecor = dt_meas_start * ((total_chunks - gamma.time_chunk_number) as f32)
-                        / (total_chunks as f32);
-                    if timecor.is_finite() && timecor.abs() < 1.0e8_f32 {
+                    let dt_meas_start = meas.real_time * ((total_chunks - 1) as f64);
+                    let timecor = dt_meas_start * ((total_chunks - gamma.time_chunk_number) as f64)
+                        / (total_chunks as f64);
+                    if timecor.is_finite() && timecor.abs() < 1.0e8_f64 {
                         let floored = timecor.floor();
                         let wholesec = floored as i64;
-                        let fracsec = (1.0e6_f64 * f64::from(timecor - floored)) as i64;
+                        let fracsec = (1.0e6_f64 * (timecor - floored)) as i64;
                         meas.start_time = TimePoint::from_micros(
                             meas.start_time.as_micros() - wholesec * 1_000_000 - fracsec,
                         );
@@ -848,7 +848,7 @@ impl SpecFile {
                         &mut meas,
                     );
 
-                    meas.gamma_count_sum = back.spectrum.iter().map(|&f| f64::from(f)).sum();
+                    meas.gamma_count_sum = back.spectrum.iter().copied().sum();
                     meas.contained_neutron = false;
 
                     if let Some(nb) = neutback {
@@ -857,7 +857,7 @@ impl SpecFile {
                         if det_num >= 0 && (det_num as usize) < nb.counts.len() {
                             let counts = nb.counts[det_num as usize];
                             meas.neutron_counts = vec![counts];
-                            meas.neutron_counts_sum = f64::from(counts);
+                            meas.neutron_counts_sum = counts;
                             meas.contained_neutron = true;
                         }
                     }

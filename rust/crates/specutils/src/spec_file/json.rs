@@ -13,7 +13,7 @@ use crate::filesystem::file_size;
 use crate::spec_file::SpecFile;
 use crate::spec_file::enums::cleanup_flags;
 use crate::spec_file::measurement::Measurement;
-use crate::string_algo::{parse_float_bytes, split_to_floats_bytes};
+use crate::string_algo::{parse_double_bytes, split_to_doubles_bytes};
 use crate::{Result, SpecUtilsError};
 
 const MIN_JSON_FILE_SIZE: usize = 1024;
@@ -29,11 +29,11 @@ fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 /// Builds a [`Measurement`] from extracted Bridgeport eMorpho fields, applying the exact
 /// validation warnings and digital-gain energy calibration checks from `SpecFile_json.cpp`.
 fn build_json_measurement(
-    counts: Vec<f32>,
+    counts: Vec<f64>,
     read_all_counts: bool,
-    mut run_time: f32,
-    mut dead_time: f32,
-    digital_gain: f32,
+    mut run_time: f64,
+    mut dead_time: f64,
+    digital_gain: f64,
     comment: String,
     serial_number: String,
 ) -> Result<(Arc<Measurement>, String)> {
@@ -48,32 +48,32 @@ fn build_json_measurement(
         warnings.push("All channel data may not have been read in".to_owned());
     }
 
-    if run_time < f32::EPSILON {
-        run_time = 0.0_f32;
+    if run_time < f64::EPSILON {
+        run_time = 0.0_f64;
         warnings.push("Didnt find realtime value".to_owned());
     }
 
-    if dead_time < f32::EPSILON {
-        dead_time = 0.0_f32;
+    if dead_time < f64::EPSILON {
+        dead_time = 0.0_f64;
         warnings.push("Didnt find deadtime".to_owned());
     }
 
     if dead_time > run_time {
-        run_time = 0.0_f32;
-        dead_time = 0.0_f32;
+        run_time = 0.0_f64;
+        dead_time = 0.0_f64;
         warnings.push("Deadtime was larger than realtime, setting both to zero.".to_owned());
     }
 
     let mut energy_cal: Option<Arc<EnergyCalibration>> = None;
-    if !digital_gain.is_nan() && !digital_gain.is_infinite() && digital_gain > 0.0_f32 {
+    if !digital_gain.is_nan() && !digital_gain.is_infinite() && digital_gain > 0.0_f64 {
         let mut cal = EnergyCalibration::new();
         if cal
-            .set_polynomial(counts.len(), &[0.0_f32, digital_gain / 42070.8_f32], &[])
+            .set_polynomial(counts.len(), &[0.0_f64, digital_gain / 42070.8_f64], &[])
             .is_ok()
             && let Ok(upper_energy) = cal.energy_for_channel(counts.len() as f64)
         {
-            let upper_f32 = upper_energy as f32;
-            if (100.0_f32..=25_000.0_f32).contains(&upper_f32) {
+            let upper_f64 = upper_energy;
+            if (100.0_f64..=25_000.0_f64).contains(&upper_f64) {
                 energy_cal = Some(Arc::new(cal));
             }
         }
@@ -119,23 +119,23 @@ fn find_first_string_key<'a>(val: &'a Value, key: &str) -> Option<&'a str> {
     }
 }
 
-fn value_as_f32(v: &Value) -> Option<f32> {
-    v.as_f64().map(|x| x as f32)
+fn value_as_f64(v: &Value) -> Option<f64> {
+    v.as_f64()
 }
 
 /// Extracts `digital_gain`, `run_time`, and `dead_time` from a parsed JSON document, checking
 /// standard Bridgeport paths (`fpga_ctrl.user.digital_gain`, `rates.user.bank_0.{run_time,dead_time}`)
 /// as well as any `"user"` object matching the C++ search logic.
-fn extract_user_timing_and_gain(root: &Value) -> (f32, f32, f32) {
-    let mut run_time = 0.0_f32;
-    let mut dead_time = 0.0_f32;
-    let mut digital_gain = -1.0_f32;
+fn extract_user_timing_and_gain(root: &Value) -> (f64, f64, f64) {
+    let mut run_time = 0.0_f64;
+    let mut dead_time = 0.0_f64;
+    let mut digital_gain = -1.0_f64;
 
     if let Some(dg) = root
         .get("fpga_ctrl")
         .and_then(|v| v.get("user"))
         .and_then(|v| v.get("digital_gain"))
-        .and_then(value_as_f32)
+        .and_then(value_as_f64)
     {
         digital_gain = dg;
     }
@@ -146,8 +146,8 @@ fn extract_user_timing_and_gain(root: &Value) -> (f32, f32, f32) {
         .and_then(|v| v.get("user"))
         .and_then(|v| v.get("bank_0"))
         && let (Some(rt), Some(dt)) = (
-            bank0.get("run_time").and_then(value_as_f32),
-            bank0.get("dead_time").and_then(value_as_f32),
+            bank0.get("run_time").and_then(value_as_f64),
+            bank0.get("dead_time").and_then(value_as_f64),
         )
     {
         run_time = rt;
@@ -155,26 +155,26 @@ fn extract_user_timing_and_gain(root: &Value) -> (f32, f32, f32) {
         found_times = true;
     }
 
-    if !found_times || digital_gain < 0.0_f32 {
+    if !found_times || digital_gain < 0.0_f64 {
         fn visit_users(
             val: &Value,
-            run_time: &mut f32,
-            dead_time: &mut f32,
-            digital_gain: &mut f32,
+            run_time: &mut f64,
+            dead_time: &mut f64,
+            digital_gain: &mut f64,
             found_times: &mut bool,
         ) {
             if let Value::Object(map) = val {
                 if let Some(user_obj) = map.get("user").and_then(Value::as_object) {
-                    if *digital_gain < 0.0_f32
-                        && let Some(dg) = user_obj.get("digital_gain").and_then(value_as_f32)
+                    if *digital_gain < 0.0_f64
+                        && let Some(dg) = user_obj.get("digital_gain").and_then(value_as_f64)
                     {
                         *digital_gain = dg;
                     }
                     if !*found_times
                         && let Some(bank0) = user_obj.get("bank_0").and_then(Value::as_object)
                         && let (Some(rt), Some(dt)) = (
-                            bank0.get("run_time").and_then(value_as_f32),
-                            bank0.get("dead_time").and_then(value_as_f32),
+                            bank0.get("run_time").and_then(value_as_f64),
+                            bank0.get("dead_time").and_then(value_as_f64),
                         )
                     {
                         *run_time = rt;
@@ -250,7 +250,7 @@ fn parse_json_spectrum_value(data: &Value) -> Result<(Arc<Measurement>, String)>
     let mut counts = Vec::with_capacity(registers.len());
     let mut read_all_counts = true;
     for elem in registers {
-        if let Some(v) = value_as_f32(elem) {
+        if let Some(v) = value_as_f64(elem) {
             counts.push(v);
         } else {
             read_all_counts = false;
@@ -313,7 +313,7 @@ fn parse_json_spectrum_raw(filedata: &[u8]) -> Result<(Arc<Measurement>, String)
         Ok(String::from_utf8_lossy(&filedata[pos..pos + rel_end]).into_owned())
     };
 
-    let float_value = |key: &[u8], start_pos: usize, max_dist: usize| -> Result<f32> {
+    let float_value = |key: &[u8], start_pos: usize, max_dist: usize| -> Result<f64> {
         let mut pos = find_after(key, start_pos, max_dist)?;
         pos += key.len();
         while pos < filedata.len() && is_sep(filedata[pos]) {
@@ -328,16 +328,16 @@ fn parse_json_spectrum_raw(filedata: &[u8]) -> Result<(Arc<Measurement>, String)
             .iter()
             .position(|&b| matches!(b, b',' | b']' | b'}' | b'"' | b'\n' | b'\r'))
             .ok_or_else(|| SpecUtilsError::SpecFile("Unterminated JSON float".to_owned()))?;
-        parse_float_bytes(&filedata[pos..pos + rel_end])
+        parse_double_bytes(&filedata[pos..pos + rel_end])
             .ok_or_else(|| SpecUtilsError::SpecFile("Invalid JSON float".to_owned()))
     };
 
     let comment = str_value(b"\"comment\"", 0, filedata.len()).unwrap_or_default();
     let serial_number = str_value(b"\"serial_number\"", 0, filedata.len()).unwrap_or_default();
 
-    let mut run_time = 0.0_f32;
-    let mut dead_time = 0.0_f32;
-    let mut digital_gain = -1.0_f32;
+    let mut run_time = 0.0_f64;
+    let mut dead_time = 0.0_f64;
+    let mut digital_gain = -1.0_f64;
 
     let mut user_pos = 0usize;
     while let Ok(pos) = find_after(b"\"user\"", user_pos, filedata.len()) {
@@ -363,7 +363,7 @@ fn parse_json_spectrum_raw(filedata: &[u8]) -> Result<(Arc<Measurement>, String)
 
     let mut counts = Vec::new();
     let read_all_counts =
-        split_to_floats_bytes(&filedata[counts_start + 1..counts_end], &mut counts, 0);
+        split_to_doubles_bytes(&filedata[counts_start + 1..counts_end], &mut counts, 0);
 
     build_json_measurement(
         counts,
@@ -533,7 +533,7 @@ mod tests {
     use super::*;
     use std::io::Cursor;
 
-    fn make_emorpho_record(serial: &str, comment: &str, rt: f32, dt: f32, gain: f32) -> String {
+    fn make_emorpho_record(serial: &str, comment: &str, rt: f64, dt: f64, gain: f64) -> String {
         let regs: String = (0..256)
             .map(|i| (i % 20).to_string())
             .collect::<Vec<_>>()

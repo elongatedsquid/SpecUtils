@@ -10,7 +10,7 @@ use crate::cubic_spline::{
 };
 use crate::parse_utils::SafeLineReader;
 use crate::string_algo::{
-    icontains, istarts_with, parse_double, parse_int, split_to_floats, starts_with, trim, trim_copy,
+    icontains, istarts_with, parse_double, parse_int, split_to_doubles, starts_with, trim, trim_copy,
 };
 use crate::{Result, SpecUtilsError};
 
@@ -21,19 +21,19 @@ pub const SM_MIN_CHANNELS: usize = 1;
 /// Maximum allowed number of channels for a valid calibration.
 pub const SM_MAX_CHANNELS: usize = 131_072;
 /// Maximum positive offset allowed for polynomial energy calibrations (keV).
-pub const SM_POLYNOMIAL_OFFSET_LIMIT: f32 = 5500.0;
+pub const SM_POLYNOMIAL_OFFSET_LIMIT: f64 = 5500.0;
 
-fn nudged_leading_energy(energies: &[f32], num_equal: usize, index: usize) -> f32 {
+fn nudged_leading_energy(energies: &[f64], num_equal: usize, index: usize) -> f64 {
     let value = energies[num_equal - 1];
     if index + 1 == num_equal {
         return value;
     }
-    let step = (energies[num_equal] - value) / (num_equal as f32);
-    value - ((num_equal - 1 - index) as f32) * step
+    let step = (energies[num_equal] - value) / (num_equal as f64);
+    value - ((num_equal - 1 - index) as f64) * step
 }
 
-fn nudge_leading_equal_energies(energies: &mut [f32], num_equal: usize) {
-    let nudged: Vec<f32> = (0..num_equal)
+fn nudge_leading_equal_energies(energies: &mut [f64], num_equal: usize) {
+    let nudged: Vec<f64> = (0..num_equal)
         .map(|i| nudged_leading_energy(energies, num_equal, i))
         .collect();
     energies[..num_equal].copy_from_slice(&nudged);
@@ -62,9 +62,9 @@ pub enum EnergyCalType {
 #[derive(Debug, Clone)]
 pub struct EnergyCalibration {
     cal_type: EnergyCalType,
-    coefficients: Vec<f32>,
-    deviation_pairs: Vec<(f32, f32)>,
-    channel_energies: Option<Arc<Vec<f32>>>,
+    coefficients: Vec<f64>,
+    deviation_pairs: Vec<(f64, f64)>,
+    channel_energies: Option<Arc<Vec<f64>>>,
     deviation_pair_spline: Vec<CubicSplineNode>,
     deviation_pair_inverse_spline: Vec<CubicSplineNode>,
 }
@@ -111,7 +111,7 @@ impl EnergyCalibration {
     }
 
     /// Returns calibration coefficients (or channel energies for `LowerChannelEdge`).
-    pub fn coefficients(&self) -> &[f32] {
+    pub fn coefficients(&self) -> &[f64] {
         if self.cal_type == EnergyCalType::LowerChannelEdge
             && let Some(ref energies) = self.channel_energies
         {
@@ -121,12 +121,12 @@ impl EnergyCalibration {
     }
 
     /// Returns deviation pairs `(energy, offset)`.
-    pub fn deviation_pairs(&self) -> &[(f32, f32)] {
+    pub fn deviation_pairs(&self) -> &[(f64, f64)] {
         &self.deviation_pairs
     }
 
     /// Returns shared lower channel energies (`num_channels + 1` entries when valid).
-    pub fn channel_energies(&self) -> Option<&Arc<Vec<f32>>> {
+    pub fn channel_energies(&self) -> Option<&Arc<Vec<f64>>> {
         self.channel_energies.as_ref()
     }
 
@@ -146,8 +146,8 @@ impl EnergyCalibration {
     pub fn set_polynomial(
         &mut self,
         num_channels: usize,
-        coeffs: &[f32],
-        dev_pairs: &[(f32, f32)],
+        coeffs: &[f64],
+        dev_pairs: &[(f64, f64)],
     ) -> Result<()> {
         if num_channels < SM_MIN_CHANNELS {
             return Err(SpecUtilsError::EnergyCalibration(
@@ -178,11 +178,11 @@ impl EnergyCalibration {
             }
         }
 
-        if f64::from(coeffs[0]) < -500.0
+        if coeffs[0] < -500.0
             || coeffs[0] > SM_POLYNOMIAL_OFFSET_LIMIT
             || coeffs[1].abs() > 450.0
-            || (last_iter == 2 && coeffs[1] <= f32::EPSILON)
-            || (last_iter >= 3 && coeffs[1] <= f32::EPSILON && coeffs[2] <= f32::EPSILON)
+            || (last_iter == 2 && coeffs[1] <= f64::EPSILON)
+            || (last_iter >= 3 && coeffs[1] <= f64::EPSILON && coeffs[2] <= f64::EPSILON)
         {
             return Err(SpecUtilsError::EnergyCalibration(
                 "EnergyCalibration::set_polynomial: Coefficients are unreasonable".to_owned(),
@@ -204,8 +204,8 @@ impl EnergyCalibration {
     pub fn set_default_polynomial(
         &mut self,
         num_channels: usize,
-        coeffs: &[f32],
-        dev_pairs: &[(f32, f32)],
+        coeffs: &[f64],
+        dev_pairs: &[(f64, f64)],
     ) -> Result<()> {
         self.set_polynomial(num_channels, coeffs, dev_pairs)?;
         self.cal_type = EnergyCalType::UnspecifiedUsingDefaultPolynomial;
@@ -217,8 +217,8 @@ impl EnergyCalibration {
     pub fn set_full_range_fraction(
         &mut self,
         num_channels: usize,
-        coeffs: &[f32],
-        dev_pairs: &[(f32, f32)],
+        coeffs: &[f64],
+        dev_pairs: &[(f64, f64)],
     ) -> Result<()> {
         if num_channels < SM_MIN_CHANNELS {
             return Err(SpecUtilsError::EnergyCalibration(
@@ -260,7 +260,7 @@ impl EnergyCalibration {
         Ok(())
     }
 
-    fn check_lower_energies(num_channels: usize, channel_energies: &[f32]) -> Result<usize> {
+    fn check_lower_energies(num_channels: usize, channel_energies: &[f64]) -> Result<usize> {
         if num_channels < SM_MIN_CHANNELS {
             return Err(SpecUtilsError::EnergyCalibration(
                 "EnergyCalibration::set_lower_channel_energy: must be called with >=1 channels"
@@ -323,7 +323,7 @@ impl EnergyCalibration {
     pub fn set_lower_channel_energy(
         &mut self,
         num_channels: usize,
-        channel_energies: Vec<f32>,
+        channel_energies: Vec<f64>,
     ) -> Result<()> {
         if channel_energies.len() <= 1 {
             return Err(SpecUtilsError::EnergyCalibration(
@@ -334,11 +334,11 @@ impl EnergyCalibration {
 
         let num_leading_equal = Self::check_lower_energies(num_channels, &channel_energies)?;
         let need_upper_energy = channel_energies.len() < num_channels + 1;
-        let mut upper_float = 0.0_f32;
+        let mut upper_float = 0.0_f64;
         if need_upper_energy {
-            let upper_energy = 2.0 * f64::from(channel_energies[num_channels - 1])
-                - f64::from(channel_energies[num_channels - 2]);
-            upper_float = upper_energy as f32;
+            let upper_energy = 2.0 * channel_energies[num_channels - 1]
+                - channel_energies[num_channels - 2];
+            upper_float = upper_energy;
             if !upper_energy.is_finite()
                 || !upper_float.is_finite()
                 || upper_float <= channel_energies[num_channels - 1]
@@ -373,13 +373,13 @@ impl EnergyCalibration {
     /// Approximate memory footprint in bytes.
     pub fn memory_size(&self) -> usize {
         let mut nbytes = std::mem::size_of::<Self>();
-        nbytes += self.coefficients.capacity() * std::mem::size_of::<f32>();
-        nbytes += self.deviation_pairs.capacity() * std::mem::size_of::<(f32, f32)>();
+        nbytes += self.coefficients.capacity() * std::mem::size_of::<f64>();
+        nbytes += self.deviation_pairs.capacity() * std::mem::size_of::<(f64, f64)>();
         nbytes += self.deviation_pair_spline.capacity() * std::mem::size_of::<CubicSplineNode>();
         nbytes +=
             self.deviation_pair_inverse_spline.capacity() * std::mem::size_of::<CubicSplineNode>();
         if let Some(ref e) = self.channel_energies {
-            nbytes += std::mem::size_of::<Vec<f32>>() + e.capacity() * std::mem::size_of::<f32>();
+            nbytes += std::mem::size_of::<Vec<f64>>() + e.capacity() * std::mem::size_of::<f64>();
         }
         nbytes
     }
@@ -416,7 +416,7 @@ impl EnergyCalibration {
                             .to_owned(),
                     )
                 })?;
-                let ef = energy as f32;
+                let ef = energy;
                 let idx = energies
                     .partition_point(|&e| !matches!(ef.partial_cmp(&e), Some(Ordering::Less)));
                 if idx == 0 || idx == energies.len() {
@@ -430,8 +430,8 @@ impl EnergyCalibration {
                 let left_edge = energies[idx - 1];
                 let right_edge = energies[idx];
                 let fraction =
-                    ((energy - f64::from(left_edge)) / f64::from(right_edge - left_edge)) as f32;
-                Ok(((idx - 1) as f64) + f64::from(fraction))
+                    (energy - left_edge) / (right_edge - left_edge);
+                Ok(((idx - 1) as f64) + fraction)
             }
         }
     }
@@ -487,17 +487,17 @@ impl EnergyCalibration {
                     ));
                 }
                 if (chan as f64) == channel {
-                    Ok(f64::from(energies[chan]))
+                    Ok(energies[chan])
                 } else {
-                    Ok(f64::from(energies[chan])
-                        + (channel - chan as f64) * f64::from(energies[chan + 1] - energies[chan]))
+                    Ok(energies[chan]
+                        + (channel - chan as f64) * (energies[chan + 1] - energies[chan]))
                 }
             }
         }
     }
 
     /// Lower energy of first channel.
-    pub fn lower_energy(&self) -> Result<f32> {
+    pub fn lower_energy(&self) -> Result<f64> {
         if self.cal_type == EnergyCalType::InvalidEquationType {
             return Err(SpecUtilsError::EnergyCalibration(
                 "EnergyCalibration::lower_energy: calibration not set".to_owned(),
@@ -514,7 +514,7 @@ impl EnergyCalibration {
     }
 
     /// Upper energy of last channel.
-    pub fn upper_energy(&self) -> Result<f32> {
+    pub fn upper_energy(&self) -> Result<f64> {
         if self.cal_type == EnergyCalType::InvalidEquationType {
             return Err(SpecUtilsError::EnergyCalibration(
                 "EnergyCalibration::lower_energy: calibration not set".to_owned(),
@@ -548,7 +548,7 @@ impl PartialEq for EnergyCalibration {
                 if self.cal_type == EnergyCalType::LowerChannelEdge {
                     for (&lv, &rv) in l.iter().zip(r.iter()) {
                         let maxval = lv.abs().max(rv.abs());
-                        if (lv - rv).abs() > (1.0e-5_f32 * maxval).max(1.0e-6_f32) {
+                        if (lv - rv).abs() > (1.0e-5_f64 * maxval).max(1.0e-6_f64) {
                             return false;
                         }
                     }
@@ -594,8 +594,8 @@ impl EnergyCalibration {
             return lc.len() < rc.len();
         }
         for (&l, &r) in lc.iter().zip(rc.iter()) {
-            let maxcoef = f64::from(l.abs().max(r.abs()));
-            if f64::from((l - r).abs()) > 1.0e-5 * maxcoef {
+            let maxcoef = l.abs().max(r.abs());
+            if (l - r).abs() > 1.0e-5 * maxcoef {
                 return l < r;
             }
         }
@@ -604,11 +604,11 @@ impl EnergyCalibration {
         }
         for (&lv, &rv) in lhs.deviation_pairs.iter().zip(rhs.deviation_pairs.iter()) {
             let maxe = lv.0.abs().max(rv.0.abs());
-            if (lv.0 - rv.0).abs() > 1.0e-5_f32 * maxe {
+            if (lv.0 - rv.0).abs() > 1.0e-5_f64 * maxe {
                 return lv.0 < rv.0;
             }
             let maxd = lv.1.abs().max(rv.1.abs());
-            if (lv.1 - rv.1).abs() > 1.0e-5_f32 * maxd {
+            if (lv.1 - rv.1).abs() > 1.0e-5_f64 * maxd {
                 return lv.1 < rv.1;
             }
         }
@@ -621,10 +621,10 @@ impl EnergyCalibration {
     /// Checks whether two calibrations are approximately equivalent.
     // Ported from: src/EnergyCalibration.cpp:EnergyCalibration::equal_enough
     pub fn equal_enough(lhs: &Self, rhs: &Self) -> Result<()> {
-        let floats_equiv = |a: f32, b: f32| -> bool {
+        let floats_equiv = |a: f64, b: f64| -> bool {
             let diff = (a - b).abs();
             let maxval = a.abs().max(b.abs());
-            diff <= 1.0e-5_f32 * maxval || diff < f32::EPSILON
+            diff <= 1.0e-5_f64 * maxval || diff < f64::EPSILON
         };
 
         let mut lhs_model = lhs.cal_type;
@@ -715,8 +715,8 @@ impl EnergyCalibration {
         if let (Some(le), Some(re)) = (&lhs.channel_energies, &rhs.channel_energies) {
             for (i, (&lv, &rv)) in le.iter().zip(re.iter()).enumerate() {
                 let diff = (lv - rv).abs();
-                if f64::from(diff) > 0.00001 * f64::from(lv.abs().max(rv.abs()))
-                    && f64::from(diff) > 0.001
+                if diff > 0.00001 * lv.abs().max(rv.abs())
+                    && diff > 0.001
                 {
                     return Err(SpecUtilsError::EqualityCheck(format!(
                         "Energy of channel {i} of LHS ({lv:.8E}) doesnt match RHS ({rv:.8E})"
@@ -756,8 +756,8 @@ pub fn energy_cal_combine_channels(
         EnergyCalType::Polynomial | EnergyCalType::UnspecifiedUsingDefaultPolynomial => {
             let mut newcalcoefs = orig_cal.coefficients().to_vec();
             for (i, coef) in newcalcoefs.iter_mut().enumerate().skip(1) {
-                let newcoef = f64::from(*coef) * (ncombine as f64).powf(i as f64);
-                *coef = newcoef as f32;
+                let newcoef = (*coef) * (ncombine as f64).powf(i as f64);
+                *coef = newcoef;
             }
             newcal.set_polynomial(nnewchann, &newcalcoefs, orig_cal.deviation_pairs())?;
         }
@@ -771,8 +771,7 @@ pub fn energy_cal_combine_channels(
             } else {
                 let nextraequiv = ncombine - (nchannelorig % ncombine);
                 let equivupper = orig_cal
-                    .energy_for_channel((orig_cal.num_channels() + nextraequiv) as f64)?
-                    as f32;
+                    .energy_for_channel((orig_cal.num_channels() + nextraequiv) as f64)?;
                 let lower = orig_cal.lower_energy()?;
                 let upper = orig_cal.upper_energy()?;
                 let new_range = equivupper - lower;
@@ -796,7 +795,7 @@ pub fn energy_cal_combine_channels(
                     old_energies.len()
                 )));
             }
-            let mut newbinning = vec![0.0_f32; nnewchann + 1];
+            let mut newbinning = vec![0.0_f64; nnewchann + 1];
             let mut i = 0usize;
             while (i / ncombine) < (nnewchann + 1) && i < old_energies.len() {
                 newbinning[i / ncombine] = old_energies[i];
@@ -816,22 +815,22 @@ pub fn energy_cal_combine_channels(
 /// Computes lower channel energies from polynomial coefficients and deviation pairs.
 // Ported from: src/EnergyCalibration.cpp:polynomial_binning
 pub fn polynomial_binning(
-    coeffs: &[f32],
+    coeffs: &[f64],
     nbin: usize,
-    dev_pairs: &[(f32, f32)],
-) -> Result<Arc<Vec<f32>>> {
-    let mut answer = vec![0.0_f32; nbin];
-    let mut prev_energy = f32::NEG_INFINITY;
+    dev_pairs: &[(f64, f64)],
+) -> Result<Arc<Vec<f64>>> {
+    let mut answer = vec![0.0_f64; nbin];
+    let mut prev_energy = f64::NEG_INFINITY;
 
     for (i, slot) in answer.iter_mut().enumerate() {
         let x = i as f64;
         let mut x_pow = 1.0_f64;
         let mut val = 0.0_f64;
         for &coef in coeffs {
-            val += f64::from(coef) * x_pow;
+            val += coef * x_pow;
             x_pow *= x;
         }
-        let float_val = val as f32;
+        let float_val = val;
         if !val.is_finite() || !float_val.is_finite() {
             return Err(SpecUtilsError::EnergyCalibration(format!(
                 "Polynomial equation produced a non-finite channel energy at channel {i}"
@@ -865,11 +864,11 @@ pub fn polynomial_binning(
 /// Computes lower channel energies from full-range-fraction coefficients and deviation pairs.
 // Ported from: src/EnergyCalibration.cpp:fullrangefraction_binning
 pub fn fullrangefraction_binning(
-    coeffs: &[f32],
+    coeffs: &[f64],
     nbin: usize,
-    dev_pairs: &[(f32, f32)],
+    dev_pairs: &[(f64, f64)],
     include_upper_energy: bool,
-) -> Result<Arc<Vec<f32>>> {
+) -> Result<Arc<Vec<f64>>> {
     if nbin == 0 {
         return Err(SpecUtilsError::EnergyCalibration(
             "fullrangefraction_binning: nbin cannot be zero".to_owned(),
@@ -877,25 +876,25 @@ pub fn fullrangefraction_binning(
     }
 
     let nentries = nbin + usize::from(include_upper_energy);
-    let mut answer = vec![0.0_f32; nentries];
+    let mut answer = vec![0.0_f64; nentries];
     let ncoeffs = coeffs.len().min(4);
-    let low_e_coef = if coeffs.len() > 4 { coeffs[4] } else { 0.0_f32 };
+    let low_e_coef = if coeffs.len() > 4 { coeffs[4] } else { 0.0_f64 };
 
-    let mut prev_energy = f32::NEG_INFINITY;
+    let mut prev_energy = f64::NEG_INFINITY;
     let inv_nbin = 1.0_f64 / (nbin as f64);
     for (i, slot) in answer.iter_mut().enumerate() {
         let x = (i as f64) * inv_nbin;
         let mut x_pow = 1.0_f64;
         let mut val = 0.0_f64;
         for &coef in coeffs.iter().take(ncoeffs) {
-            val += f64::from(coef) * x_pow;
+            val += coef * x_pow;
             x_pow *= x;
         }
         if low_e_coef != 0.0 {
-            val += f64::from(low_e_coef) / (1.0 + 60.0 * x);
+            val += low_e_coef / (1.0 + 60.0 * x);
         }
 
-        let float_val = val as f32;
+        let float_val = val;
         if !val.is_finite() || !float_val.is_finite() {
             return Err(SpecUtilsError::EnergyCalibration(format!(
                 "FullRangeFraction equation produced a non-finite channel energy at channel {i}"
@@ -929,7 +928,7 @@ pub fn fullrangefraction_binning(
 /// Evaluates FRF energy at `bin_number` using a pre-computed forward spline.
 pub fn fullrangefraction_energy_with_spline(
     bin_number: f64,
-    coeffs: &[f32],
+    coeffs: &[f64],
     nbin: usize,
     fwd_spline: &[CubicSplineNode],
 ) -> Result<f64> {
@@ -943,11 +942,11 @@ pub fn fullrangefraction_energy_with_spline(
     let mut x_pow = 1.0_f64;
     let mut val = 0.0_f64;
     for &coef in coeffs.iter().take(ncoeffs) {
-        val += f64::from(coef) * x_pow;
+        val += coef * x_pow;
         x_pow *= x;
     }
     if coeffs.len() > 4 {
-        val += f64::from(coeffs[4]) / (1.0 + 60.0 * x);
+        val += coeffs[4] / (1.0 + 60.0 * x);
     }
     Ok(val + deviation_pair_correction_with_spline(val, fwd_spline))
 }
@@ -956,9 +955,9 @@ pub fn fullrangefraction_energy_with_spline(
 // Ported from: src/EnergyCalibration.cpp:fullrangefraction_energy
 pub fn fullrangefraction_energy(
     bin_number: f64,
-    coeffs: &[f32],
+    coeffs: &[f64],
     nbin: usize,
-    deviation_pairs: &[(f32, f32)],
+    deviation_pairs: &[(f64, f64)],
 ) -> Result<f64> {
     if deviation_pairs.is_empty() {
         return fullrangefraction_energy_with_spline(bin_number, coeffs, nbin, &[]);
@@ -970,13 +969,13 @@ pub fn fullrangefraction_energy(
 /// Evaluates polynomial energy at `channel_number` using a pre-computed forward spline.
 pub fn polynomial_energy_with_spline(
     channel_number: f64,
-    coeffs: &[f32],
+    coeffs: &[f64],
     fwd_spline: &[CubicSplineNode],
 ) -> f64 {
     let mut x_pow = 1.0_f64;
     let mut val = 0.0_f64;
     for &coef in coeffs {
-        val += f64::from(coef) * x_pow;
+        val += coef * x_pow;
         x_pow *= channel_number;
     }
     val + deviation_pair_correction_with_spline(val, fwd_spline)
@@ -986,8 +985,8 @@ pub fn polynomial_energy_with_spline(
 // Ported from: src/EnergyCalibration.cpp:polynomial_energy
 pub fn polynomial_energy(
     channel_number: f64,
-    coeffs: &[f32],
-    deviation_pairs: &[(f32, f32)],
+    coeffs: &[f64],
+    deviation_pairs: &[(f64, f64)],
 ) -> Result<f64> {
     if deviation_pairs.is_empty() {
         return Ok(polynomial_energy_with_spline(channel_number, coeffs, &[]));
@@ -1002,7 +1001,7 @@ pub fn polynomial_energy(
 
 /// Applies deviation pairs to a vector of lower channel energies.
 // Ported from: src/EnergyCalibration.cpp:apply_deviation_pair
-pub fn apply_deviation_pair(binning: &[f32], dps: &[(f32, f32)]) -> Result<Arc<Vec<f32>>> {
+pub fn apply_deviation_pair(binning: &[f64], dps: &[(f64, f64)]) -> Result<Arc<Vec<f64>>> {
     let mut ex = binning.to_vec();
     if dps.is_empty() || ex.is_empty() {
         return Ok(Arc::new(ex));
@@ -1013,22 +1012,22 @@ pub fn apply_deviation_pair(binning: &[f32], dps: &[(f32, f32)]) -> Result<Arc<V
         return Ok(Arc::new(ex));
     }
 
-    let first_e = f64::from(ex[0]);
+    let first_e = ex[0];
     let mut spline_pos = spline
         .partition_point(|node| !matches!(first_e.partial_cmp(&node.x), Some(Ordering::Less)));
 
     for i in 0..ex.len() {
-        while spline_pos < spline.len() && f64::from(ex[i]) > spline[spline_pos].x {
+        while spline_pos < spline.len() && ex[i] > spline[spline_pos].x {
             spline_pos += 1;
         }
         if spline_pos == 0 {
-            ex[i] += spline[0].y as f32;
+            ex[i] += spline[0].y as f64;
         } else if spline_pos == spline.len() {
-            ex[i] += spline[spline.len() - 1].y as f32;
+            ex[i] += spline[spline.len() - 1].y as f64;
         } else {
             let node = &spline[spline_pos - 1];
-            let h = f64::from(ex[i]) - node.x;
-            ex[i] += (((node.a * h + node.b) * h + node.c) * h + node.y) as f32;
+            let h = ex[i] - node.x;
+            ex[i] += (((node.a * h + node.b) * h + node.c) * h + node.y) as f64;
         }
 
         if !ex[i].is_finite() {
@@ -1061,7 +1060,7 @@ pub fn deviation_pair_correction_with_spline(energy: f64, spline: &[CubicSplineN
 
 /// Evaluates deviation pair correction at `polynomial_energy`.
 // Ported from: src/EnergyCalibration.cpp:deviation_pair_correction
-pub fn deviation_pair_correction(polynomial_energy: f64, dps: &[(f32, f32)]) -> Result<f64> {
+pub fn deviation_pair_correction(polynomial_energy: f64, dps: &[(f64, f64)]) -> Result<f64> {
     if dps.is_empty() {
         return Ok(0.0);
     }
@@ -1153,7 +1152,7 @@ pub fn correction_due_to_dev_pairs_with_splines(
 }
 
 /// Computes the deviation pair offset contribution at `true_energy`.
-pub fn correction_due_to_dev_pairs(true_energy: f64, dev_pairs: &[(f32, f32)]) -> Result<f64> {
+pub fn correction_due_to_dev_pairs(true_energy: f64, dev_pairs: &[(f64, f64)]) -> Result<f64> {
     if dev_pairs.is_empty() {
         return Ok(0.0);
     }
@@ -1168,16 +1167,16 @@ pub fn correction_due_to_dev_pairs(true_energy: f64, dev_pairs: &[(f32, f32)]) -
 
 /// Converts polynomial coefficients to full-range-fraction coefficients.
 // Ported from: src/EnergyCalibration.cpp:polynomial_coef_to_fullrangefraction
-pub fn polynomial_coef_to_fullrangefraction(coeffs: &[f32], nbin: usize) -> Vec<f32> {
+pub fn polynomial_coef_to_fullrangefraction(coeffs: &[f64], nbin: usize) -> Vec<f64> {
     let c0 = coeffs.first().copied().unwrap_or(0.0);
     let c1 = coeffs.get(1).copied().unwrap_or(0.0);
     let c2 = coeffs.get(2).copied().unwrap_or(0.0);
     let c3 = coeffs.get(3).copied().unwrap_or(0.0);
-    let nf = nbin as f32;
+    let nf = nbin as f64;
     let a0 = c0;
     let a1 = nf * c1;
-    let a2 = ((nbin.wrapping_mul(nbin)) as f32) * c2;
-    let a3 = ((nbin.wrapping_mul(nbin).wrapping_mul(nbin)) as f32) * c3;
+    let a2 = ((nbin.wrapping_mul(nbin)) as f64) * c2;
+    let a3 = ((nbin.wrapping_mul(nbin).wrapping_mul(nbin)) as f64) * c3;
     let mut answer = vec![a0, a1];
     if a2 != 0.0 || a3 != 0.0 {
         answer.push(a2);
@@ -1190,11 +1189,11 @@ pub fn polynomial_coef_to_fullrangefraction(coeffs: &[f32], nbin: usize) -> Vec<
 
 /// Converts full-range-fraction coefficients to polynomial coefficients.
 // Ported from: src/EnergyCalibration.cpp:fullrangefraction_coef_to_polynomial
-pub fn fullrangefraction_coef_to_polynomial(coeffs: &[f32], nbinint: usize) -> Vec<f32> {
+pub fn fullrangefraction_coef_to_polynomial(coeffs: &[f64], nbinint: usize) -> Vec<f64> {
     if nbinint == 0 || coeffs.is_empty() {
         return Vec::new();
     }
-    let nbin = nbinint as f32;
+    let nbin = nbinint as f64;
     let a0 = coeffs.first().copied().unwrap_or(0.0);
     let a1 = coeffs.get(1).copied().unwrap_or(0.0);
     let a2 = coeffs.get(2).copied().unwrap_or(0.0);
@@ -1223,8 +1222,8 @@ pub fn fullrangefraction_coef_to_polynomial(coeffs: &[f32], nbinint: usize) -> V
 
 /// Converts mid-channel polynomial coefficients to full-range-fraction coefficients.
 // Ported from: src/EnergyCalibration.cpp:mid_channel_polynomial_to_fullrangeFraction
-pub fn mid_channel_polynomial_to_fullrange_fraction(coeffs: &[f32], nbini: usize) -> Vec<f32> {
-    let nbin = nbini as f32;
+pub fn mid_channel_polynomial_to_fullrange_fraction(coeffs: &[f64], nbini: usize) -> Vec<f64> {
+    let nbin = nbini as f64;
     let c0 = coeffs.first().copied().unwrap_or(0.0);
     let c1 = coeffs.get(1).copied().unwrap_or(0.0);
     let c2 = coeffs.get(2).copied().unwrap_or(0.0);
@@ -1249,8 +1248,8 @@ pub fn mid_channel_polynomial_to_fullrange_fraction(coeffs: &[f32], nbini: usize
 // Ported from: src/EnergyCalibration.cpp:calibration_is_valid
 pub fn calibration_is_valid(
     cal_type: EnergyCalType,
-    ineqn: &[f32],
-    devpairs: &[(f32, f32)],
+    ineqn: &[f64],
+    devpairs: &[(f64, f64)],
     nbin: usize,
 ) -> bool {
     if ineqn.iter().any(|v| v.is_infinite() || v.is_nan()) {
@@ -1306,9 +1305,9 @@ pub fn calibration_is_valid(
 
 /// Shifts polynomial coefficients to account for removing the first `nchannel` channels.
 // Ported from: src/EnergyCalibration.cpp:polynomial_cal_remove_first_channels
-pub fn polynomial_cal_remove_first_channels(nchannel: i32, a: &[f32]) -> Vec<f32> {
-    let n = nchannel as f32;
-    let mut answer = vec![0.0_f32; a.len()];
+pub fn polynomial_cal_remove_first_channels(nchannel: i32, a: &[f64]) -> Vec<f64> {
+    let n = nchannel as f64;
+    let mut answer = vec![0.0_f64; a.len()];
     match a.len() {
         2 => {
             answer[0] = a[0] + n * a[1];
@@ -1360,7 +1359,7 @@ pub fn polynomial_cal_remove_first_channels(nchannel: i32, a: &[f32]) -> Vec<f32
 // Ported from: src/EnergyCalibration.cpp:find_fullrangefraction_channel
 pub fn find_fullrangefraction_channel_with_splines(
     energy: f64,
-    coeffs: &[f32],
+    coeffs: &[f64],
     nbin: usize,
     fwd_spline: &[CubicSplineNode],
     _inv_spline: &[CubicSplineNode],
@@ -1368,7 +1367,7 @@ pub fn find_fullrangefraction_channel_with_splines(
 ) -> Result<f64> {
     let mut ncoefs = 0usize;
     for (i, &c) in coeffs.iter().enumerate() {
-        if c.abs() > f32::MIN_POSITIVE {
+        if c.abs() > f64::MIN_POSITIVE {
             ncoefs = i + 1;
         }
     }
@@ -1385,11 +1384,11 @@ pub fn find_fullrangefraction_channel_with_splines(
 
     if ncoefs < 4 && fwd_spline.is_empty() {
         if ncoefs == 2 {
-            return Ok((nbin as f64) * (energy - f64::from(coeffs[0])) / f64::from(coeffs[1]));
+            return Ok((nbin as f64) * (energy - coeffs[0]) / coeffs[1]);
         }
-        let a = f64::from(coeffs[0]) - energy;
-        let b = f64::from(coeffs[1]);
-        let c = f64::from(coeffs[2]);
+        let a = coeffs[0] - energy;
+        let b = coeffs[1];
+        let c = coeffs[2];
         let sqrtarg = b * b - 4.0 * a * c;
         if sqrtarg >= 0.0 {
             let root_1 = (-b + sqrtarg.sqrt()) / (2.0 * c);
@@ -1408,7 +1407,7 @@ pub fn find_fullrangefraction_channel_with_splines(
                         root_2
                     });
             }
-            let linanswer = (energy - f64::from(coeffs[0])) / f64::from(coeffs[1]);
+            let linanswer = (energy - coeffs[0]) / coeffs[1];
             let d1 = (root_1 - linanswer).abs();
             let d2 = (root_2 - linanswer).abs();
             return Ok((nbin as f64) * if d1 < d2 { root_1 } else { root_2 });
@@ -1427,11 +1426,11 @@ pub fn find_fullrangefraction_channel_with_splines(
     let e_max = e_at_0.max(e_at_nbin);
 
     if energy < e_min {
-        let gain = f64::from(coeffs[1]) / (nbin as f64);
+        let gain = coeffs[1] / (nbin as f64);
         return Ok((energy - e_at_0) / gain);
     }
     if energy > e_max {
-        let gain = f64::from(coeffs[1]) / (nbin as f64);
+        let gain = coeffs[1] / (nbin as f64);
         return Ok((nbin as f64) + (energy - e_at_nbin) / gain);
     }
 
@@ -1498,9 +1497,9 @@ pub fn find_fullrangefraction_channel_with_splines(
 /// Finds fractional channel for `energy` using FRF equation and deviation pairs.
 pub fn find_fullrangefraction_channel(
     energy: f64,
-    coeffs: &[f32],
+    coeffs: &[f64],
     nbin: usize,
-    devpair: &[(f32, f32)],
+    devpair: &[(f64, f64)],
     accuracy: f64,
 ) -> Result<f64> {
     if devpair.is_empty() {
@@ -1522,7 +1521,7 @@ pub fn find_fullrangefraction_channel(
 // Ported from: src/EnergyCalibration.cpp:find_polynomial_channel
 pub fn find_polynomial_channel_with_splines(
     energy: f64,
-    coeffs: &[f32],
+    coeffs: &[f64],
     nchannel: usize,
     fwd_spline: &[CubicSplineNode],
     inv_spline: &[CubicSplineNode],
@@ -1530,7 +1529,7 @@ pub fn find_polynomial_channel_with_splines(
 ) -> Result<f64> {
     let mut ncoefs = 0usize;
     for (i, &c) in coeffs.iter().enumerate() {
-        if c.abs() > f32::MIN_POSITIVE {
+        if c.abs() > f64::MIN_POSITIVE {
             ncoefs = i + 1;
         }
     }
@@ -1546,11 +1545,11 @@ pub fn find_polynomial_channel_with_splines(
             polyenergy -= correction_due_to_dev_pairs_with_splines(energy, fwd_spline, inv_spline);
         }
         if ncoefs == 2 {
-            return Ok((polyenergy - f64::from(coeffs[0])) / f64::from(coeffs[1]));
+            return Ok((polyenergy - coeffs[0]) / coeffs[1]);
         }
-        let a = f64::from(coeffs[0]) - polyenergy;
-        let b = f64::from(coeffs[1]);
-        let c = f64::from(coeffs[2]);
+        let a = coeffs[0] - polyenergy;
+        let b = coeffs[1];
+        let c = coeffs[2];
         let sqrtarg = b * b - 4.0 * a * c;
         if sqrtarg >= 0.0 {
             let root_1 = (-b + sqrtarg.sqrt()) / (2.0 * c);
@@ -1567,7 +1566,7 @@ pub fn find_polynomial_channel_with_splines(
                     root_2
                 });
             }
-            let linanswer = (polyenergy - f64::from(coeffs[0])) / f64::from(coeffs[1]);
+            let linanswer = (polyenergy - coeffs[0]) / coeffs[1];
             let d1 = (root_1 - linanswer).abs();
             let d2 = (root_2 - linanswer).abs();
             return Ok(if d1 < d2 { root_1 } else { root_2 });
@@ -1645,9 +1644,9 @@ pub fn find_polynomial_channel_with_splines(
 /// Finds fractional channel for `energy` using polynomial equation and deviation pairs.
 pub fn find_polynomial_channel(
     energy: f64,
-    coeffs: &[f32],
+    coeffs: &[f64],
     nchannel: usize,
-    devpair: &[(f32, f32)],
+    devpair: &[(f64, f64)],
     accuracy: f64,
 ) -> Result<f64> {
     if devpair.is_empty() {
@@ -1661,10 +1660,10 @@ pub fn find_polynomial_channel(
 /// Rebins channel counts from `original_energies` onto `new_energies`, conserving total counts.
 // Ported from: src/EnergyCalibration.cpp:rebin_by_lower_edge
 pub fn rebin_by_lower_edge(
-    original_energies: &[f32],
-    original_counts: &[f32],
-    new_energies: &[f32],
-) -> Result<Vec<f32>> {
+    original_energies: &[f64],
+    original_counts: &[f64],
+    new_energies: &[f64],
+) -> Result<Vec<f64>> {
     let num_orig_counts = original_counts.len();
     let num_orig_energies = original_energies.len();
 
@@ -1694,33 +1693,33 @@ pub fn rebin_by_lower_edge(
 
     let last_orig = num_orig_counts - 1;
     let old_right = if has_upper {
-        f64::from(original_energies[num_orig_counts])
+        original_energies[num_orig_counts]
     } else {
-        2.0 * f64::from(original_energies[last_orig]) - f64::from(original_energies[last_orig - 1])
+        2.0 * original_energies[last_orig] - original_energies[last_orig - 1]
     };
 
-    let mut resulting_counts = vec![0.0_f32; new_nbin];
+    let mut resulting_counts = vec![0.0_f64; new_nbin];
     let last_new_index = new_nbin - 1;
     let new_uppers = &new_energies[1..new_nbin];
     let mut new_index = 0usize;
-    let mut new_upper = f64::from(new_uppers[0]);
+    let mut new_upper = new_uppers[0];
     let mut new_sum = 0.0_f64;
 
-    let mut lower = f64::from(original_energies[0]);
+    let mut lower = original_energies[0];
     let main_len = (num_orig_energies - 1).min(num_orig_counts);
     for (&count_f, &upper_f) in original_counts[..main_len]
         .iter()
         .zip(original_energies[1..1 + main_len].iter())
     {
-        let upper = f64::from(upper_f);
-        let counts = f64::from(count_f);
+        let upper = upper_f;
+        let counts = count_f;
 
         while new_index < last_new_index && lower >= new_upper {
-            resulting_counts[new_index] = new_sum as f32;
+            resulting_counts[new_index] = new_sum;
             new_sum = 0.0;
             new_index += 1;
             new_upper = if new_index < last_new_index {
-                f64::from(new_uppers[new_index])
+                new_uppers[new_index]
             } else {
                 f64::INFINITY
             };
@@ -1737,11 +1736,11 @@ pub fn rebin_by_lower_edge(
                 new_sum += piece;
                 remaining -= piece;
                 x = new_upper;
-                resulting_counts[new_index] = new_sum as f32;
+                resulting_counts[new_index] = new_sum;
                 new_sum = 0.0;
                 new_index += 1;
                 new_upper = if new_index < last_new_index {
-                    f64::from(new_uppers[new_index])
+                    new_uppers[new_index]
                 } else {
                     f64::INFINITY
                 };
@@ -1754,13 +1753,13 @@ pub fn rebin_by_lower_edge(
 
     if main_len < num_orig_counts {
         let upper = old_right;
-        let counts = f64::from(original_counts[main_len]);
+        let counts = original_counts[main_len];
         while new_index < last_new_index && lower >= new_upper {
-            resulting_counts[new_index] = new_sum as f32;
+            resulting_counts[new_index] = new_sum;
             new_sum = 0.0;
             new_index += 1;
             new_upper = if new_index < last_new_index {
-                f64::from(new_uppers[new_index])
+                new_uppers[new_index]
             } else {
                 f64::INFINITY
             };
@@ -1776,11 +1775,11 @@ pub fn rebin_by_lower_edge(
                 new_sum += piece;
                 remaining -= piece;
                 x = new_upper;
-                resulting_counts[new_index] = new_sum as f32;
+                resulting_counts[new_index] = new_sum;
                 new_sum = 0.0;
                 new_index += 1;
                 new_upper = if new_index < last_new_index {
-                    f64::from(new_uppers[new_index])
+                    new_uppers[new_index]
                 } else {
                     f64::INFINITY
                 };
@@ -1789,7 +1788,7 @@ pub fn rebin_by_lower_edge(
         }
     }
 
-    resulting_counts[new_index] = new_sum as f32;
+    resulting_counts[new_index] = new_sum;
     Ok(resulting_counts)
 }
 
@@ -1836,20 +1835,20 @@ fn parse_calp_inner<R: BufRead + Seek>(
     let mut name = String::new();
     let mut exact_energies = Vec::new();
     let mut deviation_pairs = Vec::new();
-    let mut poly_coefs = vec![0.0_f32; 6];
-    let mut frf_coefs = vec![0.0_f32; 5];
+    let mut poly_coefs = vec![0.0_f64; 6];
+    let mut frf_coefs = vec![0.0_f64; 5];
 
-    let parse_number = |data: &str| -> Option<f32> {
+    let parse_number = |data: &str| -> Option<f64> {
         let mut word = data.to_owned();
         trim(&mut word);
         if let Some(ws) = word.find([' ', '\t']) {
             word.truncate(ws);
         }
         let mut vals = Vec::new();
-        if !split_to_floats(&word, &mut vals) || vals.len() != 1 {
+        if !split_to_doubles(&word, &mut vals) || vals.len() != 1 {
             return None;
         }
-        parse_double(&word).map(|d| d as f32)
+        parse_double(&word)
     };
 
     const LABELS: &[&str] = &[
@@ -1892,7 +1891,7 @@ fn parse_calp_inner<R: BufRead + Seek>(
 
         let Some(semi_pos) = line.find(':') else {
             let mut numbers = Vec::new();
-            if is_label || split_to_floats(&line, &mut numbers) {
+            if is_label || split_to_doubles(&line, &mut numbers) {
                 return Err(SpecUtilsError::EnergyCalibration(format!(
                     "Failed to parse CALp file: Invalid line '{line}'"
                 )));
@@ -1982,7 +1981,7 @@ fn parse_calp_inner<R: BufRead + Seek>(
                 }
                 trim(&mut line);
                 let mut pair = Vec::new();
-                split_to_floats(&line, &mut pair);
+                split_to_doubles(&line, &mut pair);
                 if pair.len() != 2 {
                     return Err(SpecUtilsError::EnergyCalibration(
                         "Failed to parse CALp file: Deviation pair line didnt have exactly 2 floats"
@@ -2051,7 +2050,7 @@ fn parse_calp_inner<R: BufRead + Seek>(
     Ok((cal, name))
 }
 
-/// Formats `f32` matching C `printf("%1.5e")` / `printf("%1.8e")` (2-digit exponent with sign).
+/// Formats `f64` matching C `printf("%1.5e")` / `printf("%1.8e")` (2-digit exponent with sign).
 fn format_c_sci(val: f64, prec: usize) -> String {
     let s = format!("{val:.prec$e}");
     let Some(epos) = s.find('e') else {
@@ -2123,7 +2122,7 @@ pub fn write_calp_file<W: Write>(
             output,
             "{}{}\r\n",
             POLY_LABELS[i],
-            format_c_sci(f64::from(c), 5)
+            format_c_sci(c, 5)
         )?;
     }
 
@@ -2141,8 +2140,8 @@ pub fn write_calp_file<W: Write>(
                     write!(
                         output,
                         "{} {}\r\n",
-                        format_c_sci(f64::from(e), 5),
-                        format_c_sci(f64::from(d), 5)
+                        format_c_sci(e, 5),
+                        format_c_sci(d, 5)
                     )?;
                 }
             }
@@ -2154,7 +2153,7 @@ pub fn write_calp_file<W: Write>(
                 let nchan = energies.len() - 1;
                 write!(output, "Exact Energies         :  {nchan}\r\n")?;
                 for &e in &energies[..nchan] {
-                    write!(output, "{}\r\n", format_c_sci(f64::from(e), 8))?;
+                    write!(output, "{}\r\n", format_c_sci(e, 8))?;
                 }
             }
         }
@@ -2178,7 +2177,7 @@ pub fn write_calp_file<W: Write>(
                 output,
                 "{}{}\r\n",
                 FRF_LABELS[i],
-                format_c_sci(f64::from(c), 5)
+                format_c_sci(c, 5)
             )?;
         }
     }
@@ -2191,9 +2190,9 @@ pub fn write_calp_file<W: Write>(
 /// normal equations and Gaussian elimination with partial pivoting.
 // Ported from: src/EnergyCalibration.cpp:fit_poly_energy_cal_from_points
 pub fn fit_poly_energy_cal_from_points(
-    channel_energy_pairs: &[(f32, f32)],
+    channel_energy_pairs: &[(f64, f64)],
     max_orders: usize,
-) -> Result<Vec<f32>> {
+) -> Result<Vec<f64>> {
     if channel_energy_pairs.is_empty() {
         return Err(SpecUtilsError::EnergyCalibration(
             "fit_poly_energy_cal_from_points: No data points provided".to_owned(),
@@ -2228,8 +2227,6 @@ pub fn fit_poly_energy_cal_from_points(
         let mut sum_ch_e = 0.0_f64;
         let mut sum_ch2 = 0.0_f64;
         for &(ch, en) in channel_energy_pairs {
-            let ch = f64::from(ch);
-            let en = f64::from(en);
             sum_ch_e += ch * en;
             sum_ch2 += ch * ch;
         }
@@ -2239,21 +2236,19 @@ pub fn fit_poly_energy_cal_from_points(
                     .to_owned(),
             ));
         }
-        let gain = (sum_ch_e / sum_ch2) as f32;
+        let gain = sum_ch_e / sum_ch2;
         if !gain.is_finite() {
             return Err(SpecUtilsError::EnergyCalibration(
                 "fit_poly_energy_cal_from_points: Computed gain is NaN or Inf".to_owned(),
             ));
         }
-        return Ok(vec![0.0_f32, gain]);
+        return Ok(vec![0.0_f64, gain]);
     }
 
     let mut matrix = vec![vec![0.0_f64; max_orders]; max_orders];
     let mut rhs = vec![0.0_f64; max_orders];
 
     for &(ch, en) in channel_energy_pairs {
-        let ch = f64::from(ch);
-        let en = f64::from(en);
         for row in 0..max_orders {
             let ch_pow_row = ch.powi(row as i32);
             rhs[row] += ch_pow_row * en;
@@ -2295,13 +2290,13 @@ pub fn fit_poly_energy_cal_from_points(
         }
     }
 
-    let mut coeffs = vec![0.0_f32; max_orders];
+    let mut coeffs = vec![0.0_f64; max_orders];
     for i in (0..max_orders).rev() {
         let mut sum = rhs[i];
         for j in (i + 1)..max_orders {
-            sum -= matrix[i][j] * f64::from(coeffs[j]);
+            sum -= matrix[i][j] * coeffs[j];
         }
-        coeffs[i] = (sum / matrix[i][i]) as f32;
+        coeffs[i] = (sum / matrix[i][i]) as f64;
     }
 
     for (i, &c) in coeffs.iter().enumerate() {

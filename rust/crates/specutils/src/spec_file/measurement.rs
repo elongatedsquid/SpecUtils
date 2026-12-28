@@ -16,9 +16,9 @@ use crate::{Result, SpecUtilsError};
 /// Single spectrum and/or neutron gross-count measurement for a detector & sample.
 #[derive(Debug, Clone)]
 pub struct Measurement {
-    pub(crate) live_time: f32,
-    pub(crate) real_time: f32,
-    pub(crate) neutron_live_time: f32,
+    pub(crate) live_time: f64,
+    pub(crate) real_time: f64,
+    pub(crate) neutron_live_time: f64,
     pub(crate) contained_neutron: bool,
     pub(crate) sample_number: i32,
     pub(crate) occupied: OccupancyStatus,
@@ -33,12 +33,12 @@ pub struct Measurement {
     pub(crate) parse_warnings: Vec<String>,
     pub(crate) start_time: TimePoint,
     pub(crate) energy_calibration: Arc<EnergyCalibration>,
-    pub(crate) gamma_counts: Option<Arc<Vec<f32>>>,
-    pub(crate) neutron_counts: Vec<f32>,
+    pub(crate) gamma_counts: Option<Arc<Vec<f64>>>,
+    pub(crate) neutron_counts: Vec<f64>,
     pub(crate) title: String,
     pub(crate) derived_data_properties: u32,
-    pub(crate) dose_rate: f32,
-    pub(crate) exposure_rate: f32,
+    pub(crate) dose_rate: f64,
+    pub(crate) exposure_rate: f64,
     pub(crate) pcf_tag: u8,
     pub(crate) location: Option<Arc<LocationState>>,
 }
@@ -93,9 +93,9 @@ impl Measurement {
         }
         size += self.title.capacity();
         if let Some(gc) = &self.gamma_counts {
-            size += std::mem::size_of::<Vec<f32>>() + gc.capacity() * std::mem::size_of::<f32>();
+            size += std::mem::size_of::<Vec<f64>>() + gc.capacity() * std::mem::size_of::<f64>();
         }
-        size += self.neutron_counts.capacity() * std::mem::size_of::<f32>();
+        size += self.neutron_counts.capacity() * std::mem::size_of::<f64>();
         size += self.energy_calibration.memory_size();
         if let Some(loc) = &self.location {
             size += loc.memory_size();
@@ -105,11 +105,11 @@ impl Measurement {
 
     // --- Accessors ---
 
-    pub fn live_time(&self) -> f32 {
+    pub fn live_time(&self) -> f64 {
         self.live_time
     }
 
-    pub fn real_time(&self) -> f32 {
+    pub fn real_time(&self) -> f64 {
         self.real_time
     }
 
@@ -133,7 +133,7 @@ impl Measurement {
         self.gamma_count_sum
     }
 
-    pub fn neutron_live_time(&self) -> f32 {
+    pub fn neutron_live_time(&self) -> f64 {
         if !self.contained_neutron {
             return 0.0;
         }
@@ -150,21 +150,21 @@ impl Measurement {
         self.neutron_counts_sum
     }
 
-    pub fn speed(&self) -> f32 {
+    pub fn speed(&self) -> f64 {
         match &self.location {
             Some(loc) if !loc.speed.is_nan() => loc.speed,
             _ => 0.0,
         }
     }
 
-    pub fn dx(&self) -> f32 {
+    pub fn dx(&self) -> f64 {
         self.location
             .as_ref()
             .and_then(|l| l.relative_location.as_ref())
             .map_or(0.0, |r| r.dx())
     }
 
-    pub fn dy(&self) -> f32 {
+    pub fn dy(&self) -> f64 {
         self.location
             .as_ref()
             .and_then(|l| l.relative_location.as_ref())
@@ -192,11 +192,11 @@ impl Measurement {
             .is_some_and(|g| valid_longitude(g.longitude) && valid_latitude(g.latitude))
     }
 
-    pub fn dose_rate(&self) -> f32 {
+    pub fn dose_rate(&self) -> f64 {
         self.dose_rate
     }
 
-    pub fn exposure_rate(&self) -> f32 {
+    pub fn exposure_rate(&self) -> f64 {
         self.exposure_rate
     }
 
@@ -247,11 +247,11 @@ impl Measurement {
         self.energy_calibration.cal_type()
     }
 
-    pub fn calibration_coeffs(&self) -> &[f32] {
+    pub fn calibration_coeffs(&self) -> &[f64] {
         self.energy_calibration.coefficients()
     }
 
-    pub fn deviation_pairs(&self) -> &[(f32, f32)] {
+    pub fn deviation_pairs(&self) -> &[(f64, f64)] {
         self.energy_calibration.deviation_pairs()
     }
 
@@ -259,15 +259,15 @@ impl Measurement {
         &self.energy_calibration
     }
 
-    pub fn channel_energies(&self) -> Option<&Arc<Vec<f32>>> {
+    pub fn channel_energies(&self) -> Option<&Arc<Vec<f64>>> {
         self.energy_calibration.channel_energies()
     }
 
-    pub fn gamma_counts(&self) -> Option<&Arc<Vec<f32>>> {
+    pub fn gamma_counts(&self) -> Option<&Arc<Vec<f64>>> {
         self.gamma_counts.as_ref()
     }
 
-    pub fn neutron_counts(&self) -> &[f32] {
+    pub fn neutron_counts(&self) -> &[f64] {
         &self.neutron_counts
     }
 
@@ -364,9 +364,9 @@ impl Measurement {
 
     pub fn set_gamma_counts(
         &mut self,
-        counts: Option<Arc<Vec<f32>>>,
-        live_time: f32,
-        real_time: f32,
+        counts: Option<Arc<Vec<f64>>>,
+        live_time: f64,
+        real_time: f64,
     ) {
         self.live_time = live_time;
         self.real_time = real_time;
@@ -374,7 +374,7 @@ impl Measurement {
 
         let counts = counts.unwrap_or_else(|| Arc::new(Vec::new()));
         for &val in counts.iter() {
-            self.gamma_count_sum += f64::from(val);
+            self.gamma_count_sum += val;
         }
         let new_nchan = counts.len();
         self.gamma_counts = Some(counts);
@@ -384,7 +384,7 @@ impl Measurement {
         }
     }
 
-    pub fn set_neutron_counts(&mut self, counts: Vec<f32>, live_time: f32) {
+    pub fn set_neutron_counts(&mut self, counts: Vec<f64>, live_time: f64) {
         self.neutron_counts_sum = 0.0;
         self.contained_neutron = !counts.is_empty();
         if counts.is_empty() || live_time < 0.0 || !live_time.is_finite() {
@@ -393,7 +393,7 @@ impl Measurement {
             self.neutron_live_time = live_time;
         }
         for &v in &counts {
-            self.neutron_counts_sum += f64::from(v);
+            self.neutron_counts_sum += v;
         }
         self.neutron_counts = counts;
     }
@@ -404,7 +404,7 @@ impl Measurement {
         self.gamma_counts.as_ref().map_or(0, |gc| gc.len())
     }
 
-    pub fn find_gamma_channel(&self, energy: f32) -> Result<usize> {
+    pub fn find_gamma_channel(&self, energy: f64) -> Result<usize> {
         let energies = self
             .energy_calibration
             .channel_energies()
@@ -433,7 +433,7 @@ impl Measurement {
         Ok((pos - 1).min(last_channel))
     }
 
-    pub fn gamma_channel_content(&self, channel: usize) -> f32 {
+    pub fn gamma_channel_content(&self, channel: usize) -> f64 {
         self.gamma_counts
             .as_ref()
             .and_then(|c| c.get(channel))
@@ -441,7 +441,7 @@ impl Measurement {
             .unwrap_or(0.0)
     }
 
-    pub fn gamma_channel_lower(&self, channel: usize) -> Result<f32> {
+    pub fn gamma_channel_lower(&self, channel: usize) -> Result<f64> {
         let energies = self
             .energy_calibration
             .channel_energies()
@@ -459,7 +459,7 @@ impl Measurement {
         })
     }
 
-    pub fn gamma_channel_upper(&self, channel: usize) -> Result<f32> {
+    pub fn gamma_channel_upper(&self, channel: usize) -> Result<f64> {
         let energies = self
             .energy_calibration
             .channel_energies()
@@ -477,7 +477,7 @@ impl Measurement {
         })
     }
 
-    pub fn gamma_channel_width(&self, channel: usize) -> Result<f32> {
+    pub fn gamma_channel_width(&self, channel: usize) -> Result<f64> {
         let energies = self
             .energy_calibration
             .channel_energies()
@@ -496,33 +496,33 @@ impl Measurement {
         Ok(energies[channel + 1] - energies[channel])
     }
 
-    pub fn gamma_channel_center(&self, channel: usize) -> Result<f32> {
+    pub fn gamma_channel_center(&self, channel: usize) -> Result<f64> {
         Ok(self.gamma_channel_lower(channel)? + 0.5 * self.gamma_channel_width(channel)?)
     }
 
-    pub fn gamma_channel_energies(&self) -> Option<&Arc<Vec<f32>>> {
+    pub fn gamma_channel_energies(&self) -> Option<&Arc<Vec<f64>>> {
         self.channel_energies()
     }
 
-    pub fn gamma_channel_contents(&self) -> Option<&Arc<Vec<f32>>> {
+    pub fn gamma_channel_contents(&self) -> Option<&Arc<Vec<f64>>> {
         self.gamma_counts()
     }
 
-    pub fn gamma_energy_min(&self) -> f32 {
+    pub fn gamma_energy_min(&self) -> f64 {
         self.energy_calibration
             .channel_energies()
             .and_then(|e| e.first().copied())
             .unwrap_or(0.0)
     }
 
-    pub fn gamma_energy_max(&self) -> f32 {
+    pub fn gamma_energy_max(&self) -> f64 {
         self.energy_calibration
             .channel_energies()
             .and_then(|e| e.last().copied())
             .unwrap_or(0.0)
     }
 
-    pub fn gamma_integral(&self, mut lowerx: f32, mut upperx: f32) -> f64 {
+    pub fn gamma_integral(&self, mut lowerx: f64, mut upperx: f64) -> f64 {
         let Some(x) = self.energy_calibration.channel_energies() else {
             return 0.0;
         };
@@ -564,13 +564,13 @@ impl Measurement {
         let lower_up_edge = lower_low_edge + lower_bin_width;
 
         if lower_channel == upper_channel {
-            let frac = f64::from(upperx - lowerx) / f64::from(lower_bin_width);
-            return frac * f64::from(y[lower_channel]);
+            let frac = (upperx - lowerx) / lower_bin_width;
+            return frac * y[lower_channel];
         }
 
         let mut sum = 0.0_f64;
-        let frac_low = f64::from(lower_up_edge - lowerx) / f64::from(lower_bin_width);
-        sum += frac_low * f64::from(y[lower_channel]);
+        let frac_low = (lower_up_edge - lowerx) / lower_bin_width;
+        sum += frac_low * y[lower_channel];
 
         let upper_low_edge = x[upper_channel];
         let upper_bin_width = if upper_channel < nchannel - 1 {
@@ -578,11 +578,11 @@ impl Measurement {
         } else {
             x[upper_channel] - x[upper_channel - 1]
         };
-        let frac_up = f64::from(upperx - upper_low_edge) / f64::from(upper_bin_width);
-        sum += frac_up * f64::from(y[upper_channel]);
+        let frac_up = (upperx - upper_low_edge) / upper_bin_width;
+        sum += frac_up * y[upper_channel];
 
         for &val in &y[(lower_channel + 1)..upper_channel] {
-            sum += f64::from(val);
+            sum += val;
         }
 
         sum
@@ -602,7 +602,7 @@ impl Measurement {
         endbin = endbin.min(nchannels - 1);
         let mut sum = 0.0_f64;
         for &val in &counts[startbin..=endbin] {
-            sum += f64::from(val);
+            sum += val;
         }
         sum
     }
@@ -690,7 +690,7 @@ impl Measurement {
             ));
         }
 
-        let mut new_data = vec![0.0_f32; nnewchann];
+        let mut new_data = vec![0.0_f64; nnewchann];
         if let Some(old_counts) = self.gamma_counts.as_ref() {
             for (i, &val) in old_counts.iter().enumerate() {
                 new_data[i / ncombine] += val;
@@ -730,20 +730,20 @@ impl Measurement {
         let mut overflow = 0.0_f64;
         if keep_under_over_flow {
             for &v in &old_counts[..keep_first_channel] {
-                underflow += f64::from(v);
+                underflow += v;
             }
             for &v in &old_counts[(keep_last_channel + 1)..nprev] {
-                overflow += f64::from(v);
+                overflow += v;
             }
         }
 
         let nnew = 1 + keep_last_channel - keep_first_channel;
         let mut new_counts = old_counts[keep_first_channel..=keep_last_channel].to_vec();
         if let Some(first) = new_counts.first_mut() {
-            *first += underflow as f32;
+            *first += underflow;
         }
         if let Some(last) = new_counts.last_mut() {
-            *last += overflow as f32;
+            *last += overflow;
         }
 
         let old_cal = &self.energy_calibration;
@@ -764,7 +764,7 @@ impl Measurement {
                 newcal.set_full_range_fraction(nnew, &newfwf, old_dev)?;
             }
             EnergyCalType::LowerChannelEdge => {
-                let mut new_energies = vec![0.0_f32; nnew + 1];
+                let mut new_energies = vec![0.0_f64; nnew + 1];
                 let old_e = old_cal.channel_energies().ok_or_else(|| {
                     SpecUtilsError::SpecFile(
                         "truncate_gamma_channels: missing lower channel energies".to_owned(),
@@ -785,7 +785,7 @@ impl Measurement {
         }
 
         if !keep_under_over_flow {
-            self.gamma_count_sum = new_counts.iter().map(|&v| f64::from(v)).sum();
+            self.gamma_count_sum = new_counts.iter().copied().sum();
         }
         self.energy_calibration = Arc::new(newcal);
         self.gamma_counts = Some(Arc::new(new_counts));
@@ -794,6 +794,6 @@ impl Measurement {
 }
 
 /// Free-function helper matching `SpecUtils::gamma_integral(hist, low, high)`.
-pub fn gamma_integral(hist: Option<&Measurement>, min_energy: f32, max_energy: f32) -> f64 {
+pub fn gamma_integral(hist: Option<&Measurement>, min_energy: f64, max_energy: f64) -> f64 {
     hist.map_or(0.0, |m| m.gamma_integral(min_energy, max_energy))
 }

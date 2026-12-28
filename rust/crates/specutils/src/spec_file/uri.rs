@@ -264,7 +264,7 @@ mod tests {
         ));
         m.set_position(-121.758858, 37.675911, crate::date_time::TimePoint::ZERO);
         m.set_neutron_counts(vec![42.0], 0.0);
-        let counts: Vec<f32> = (0..128).map(|i| ((i * 7) % 100) as f32).collect();
+        let counts: Vec<f64> = (0..128).map(|i| ((i * 7) % 100) as f64).collect();
         m.set_gamma_counts(Some(Arc::new(counts)), 119.5, 120.0);
         let mut cal = EnergyCalibration::new();
         assert!(cal.set_polynomial(128, &[0.0, 3.0], &[]).is_ok());
@@ -336,7 +336,7 @@ mod tests {
         let mut m2 = Measurement::new();
         m2.set_source_type(SourceType::Background);
         m2.set_sample_number(2);
-        let counts2: Vec<f32> = (0..128).map(|i| ((i * 3) % 50) as f32).collect();
+        let counts2: Vec<f64> = (0..128).map(|i| ((i * 3) % 50) as f64).collect();
         m2.set_gamma_counts(Some(Arc::new(counts2)), 50.0, 50.5);
         let mut cal2 = EnergyCalibration::new();
         assert!(cal2.set_polynomial(128, &[0.0, 3.0], &[]).is_ok());

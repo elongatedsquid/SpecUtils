@@ -48,12 +48,6 @@ fn f32_key_bits(v: f32) -> u32 {
     }
 }
 
-/// Matches C++ `std::max(0.0f, v)` where NaN yields `0.0f`.
-#[inline]
-fn max_zero_f32(v: f32) -> f32 {
-    if v > 0.0 { v } else { 0.0 }
-}
-
 /// Matches C++ `std::max(0.0, v)` where NaN yields `0.0`.
 #[inline]
 fn max_zero_f64(v: f64) -> f64 {
@@ -148,7 +142,8 @@ fn set_energy_cal(
     }
 
     let mut energy_cal = EnergyCalibration::new();
-    if let Err(e) = energy_cal.set_polynomial(usize::from(nchannel), coeffs, &[])
+    let coeffs_f64: Vec<f64> = coeffs.iter().map(|&c| f64::from(c)).collect();
+    if let Err(e) = energy_cal.set_polynomial(usize::from(nchannel), &coeffs_f64, &[])
         && coeffs != [0.0_f32, 0.0_f32, 0.0_f32]
     {
         meas.parse_warnings
@@ -200,8 +195,9 @@ fn try_set_energy_cal(
     }
 
     let mut energy_cal = EnergyCalibration::new();
+    let coeffs_f64: Vec<f64> = coeffs.iter().map(|&c| f64::from(c)).collect();
     if energy_cal
-        .set_polynomial(usize::from(nchannel), coeffs, &[])
+        .set_polynomial(usize::from(nchannel), &coeffs_f64, &[])
         .is_err()
     {
         return false;
@@ -385,7 +381,7 @@ impl SpecFile {
                 if is135v2 {
                     let neutsum = read_le_u16(data, 36).ok_or(())?;
                     meas.neutron_counts_sum = f64::from(neutsum);
-                    meas.neutron_counts = vec![f32::from(neutsum)];
+                    meas.neutron_counts = vec![f64::from(neutsum)];
                 }
 
                 // Serial number and version
@@ -420,8 +416,8 @@ impl SpecFile {
                     let live_time_thousandths = read_le_u32(data, 47).ok_or(())?;
                     datapos = 47;
 
-                    let lt = (live_time_thousandths as f32) / 1000.0;
-                    let rt = f32::from(real_time);
+                    let lt = f64::from(live_time_thousandths) / 1000.0;
+                    let rt = f64::from(real_time);
                     meas.real_time = rt.max(lt);
                     meas.live_time = rt.min(lt);
                     meas.contained_neutron = false;
@@ -435,7 +431,7 @@ impl SpecFile {
                         read_le_u32(data, 75).ok_or(())?
                     };
                     meas.contained_neutron = false;
-                    let t = (live_time_thousandths as f32) / 1000.0;
+                    let t = f64::from(live_time_thousandths) / 1000.0;
                     meas.live_time = t;
                     meas.real_time = t;
                 } else {
@@ -446,21 +442,21 @@ impl SpecFile {
                     let live_time_thousandths = read_le_u32(data, 75).ok_or(())?;
                     datapos = 75;
 
-                    let lt = (live_time_thousandths as f32) / 1000.0;
-                    let rt = (real_time_thousandths as f32) / 1000.0;
+                    let lt = f64::from(live_time_thousandths) / 1000.0;
+                    let rt = f64::from(real_time_thousandths) / 1000.0;
                     meas.real_time = rt.max(lt);
                     meas.live_time = rt.min(lt);
 
                     meas.contained_neutron = true;
                     meas.neutron_counts_sum = f64::from(nneutrons);
-                    meas.neutron_counts = vec![f32::from(nneutrons)];
+                    meas.neutron_counts = vec![f64::from(nneutrons)];
                 }
 
-                const MONTH: f32 = 30.0 * 24.0 * 60.0 * 60.0;
-                if !(0.1_f32..=MONTH).contains(&meas.live_time) {
+                const MONTH: f64 = 30.0 * 24.0 * 60.0 * 60.0;
+                if !(0.1_f64..=MONTH).contains(&meas.live_time) {
                     meas.live_time = 0.0;
                 }
-                if !(0.1_f32..=MONTH).contains(&meas.real_time) {
+                if !(0.1_f64..=MONTH).contains(&meas.real_time) {
                     meas.real_time = 0.0;
                 }
 
@@ -502,7 +498,7 @@ impl SpecFile {
                 set_energy_cal(&mut energy_cals, nchannels, &calcoeffs, &mut meas);
 
                 let nch = usize::from(nchannels);
-                let mut channel_data = vec![0.0_f32; nch];
+                let mut channel_data = vec![0.0_f64; nch];
                 if nch >= 3 {
                     for (ch, dst) in channel_data.iter_mut().enumerate().take(nch - 1).skip(2) {
                         let chanpos = rec_start + datapos + 2 * ch;
@@ -511,9 +507,9 @@ impl SpecFile {
                         } else {
                             0
                         };
-                        let val = f32::from(counts);
+                        let val = f64::from(counts);
                         *dst = val;
-                        meas.gamma_count_sum += f64::from(val);
+                        meas.gamma_count_sum += val;
                     }
                 }
                 meas.gamma_counts = Some(Arc::new(channel_data));
@@ -648,7 +644,7 @@ impl SpecFile {
 
                 let mut newcal = EnergyCalibration::new();
                 let rebinned = newcal
-                    .set_polynomial(NOUTCHANNEL, &[min_e, delta_e / (NOUTCHANNEL as f32)], &[])
+                    .set_polynomial(NOUTCHANNEL, &[min_e, delta_e / (NOUTCHANNEL as f64)], &[])
                     .and_then(|()| meas.rebin(Arc::new(newcal)));
                 if rebinned.is_err()
                     && meas
@@ -666,9 +662,9 @@ impl SpecFile {
 
             encode_bcd_timestamp(meas.start_time, &mut buffer[7..13]);
 
-            let real_time_f = max_zero_f32(meas.real_time)
+            let real_time_f = max_zero_f64(meas.real_time)
                 .round()
-                .min(f32::from(u16::MAX));
+                .min(f64::from(u16::MAX));
             let real_time = real_time_f as u16;
             buffer[14..16].copy_from_slice(&real_time.to_le_bytes());
             buffer[16] = u8::from(meas.gamma_energy_max() > 2000.0);
@@ -682,7 +678,7 @@ impl SpecFile {
             buffer[29..31].copy_from_slice(&softwareversion.to_le_bytes());
             buffer[31] = b'C';
 
-            let lt_f = max_zero_f64((1000.0 * f64::from(meas.live_time())).round());
+            let lt_f = max_zero_f64((1000.0 * meas.live_time()).round());
             let ltime = if lt_f > f64::from(u32::MAX) {
                 u32::MAX
             } else {
@@ -695,7 +691,7 @@ impl SpecFile {
             };
             let mut channelcounts = Vec::with_capacity(gammacounts.len());
             for &c in gammacounts.iter() {
-                let counts = f64::from(max_zero_f32(c)).round();
+                let counts = max_zero_f64(c).round();
                 let val = if counts > f64::from(u16::MAX) {
                     u16::MAX
                 } else {
@@ -758,7 +754,7 @@ impl SpecFile {
                 } else {
                     let mut newcal = EnergyCalibration::new();
                     if newcal
-                        .set_polynomial(nout_usize, &[min_e, delta_e / (nout_usize as f32)], &[])
+                        .set_polynomial(nout_usize, &[min_e, delta_e / (nout_usize as f64)], &[])
                         .is_err()
                     {
                         return false;
@@ -784,7 +780,8 @@ impl SpecFile {
 
             buffer[19..21].copy_from_slice(&NOUTCHANNEL.to_le_bytes());
 
-            let rt_f = f64::from((1000.0_f32 * max_zero_f32(meas.real_time)).round())
+            let rt_f = (1000.0_f64 * max_zero_f64(meas.real_time))
+                .round()
                 .min(f64::from(u32::MAX));
             let real_time_thousandths = rt_f as u32;
             buffer[21..25].copy_from_slice(&real_time_thousandths.to_le_bytes());
@@ -812,12 +809,12 @@ impl SpecFile {
             };
             for (k, &coef) in calcoeffs.iter().take(3).enumerate() {
                 let off = 44 + 4 * k;
-                buffer[off..off + 4].copy_from_slice(&coef.to_le_bytes());
+                buffer[off..off + 4].copy_from_slice(&(coef as f32).to_le_bytes());
             }
 
             let mut live_time_thousandths = 0u32;
             if meas.live_time.is_finite() && meas.live_time >= 0.0 {
-                let lt = max_zero_f64((1000.0 * f64::from(meas.live_time)).round())
+                let lt = max_zero_f64((1000.0 * meas.live_time).round())
                     .min(f64::from(u32::MAX));
                 live_time_thousandths = lt as u32;
             }
@@ -828,7 +825,7 @@ impl SpecFile {
             };
             let mut channelcounts = Vec::with_capacity(counts.len());
             for &cnt in counts.iter() {
-                let c = max_zero_f32(cnt.round()).min(f32::from(u16::MAX));
+                let c = max_zero_f64(cnt.round()).min(f64::from(u16::MAX));
                 channelcounts.push(c as u16);
             }
 
@@ -867,9 +864,9 @@ mod tests {
         sf.set_instrument_id("4321");
 
         let mut meas = Measurement::new();
-        let mut counts = vec![0.0_f32; 1024];
+        let mut counts = vec![0.0_f64; 1024];
         for (i, c) in counts.iter_mut().enumerate().take(1023).skip(2) {
-            *c = ((i * 7) % 500) as f32;
+            *c = ((i * 7) % 500) as f64;
         }
         meas.set_gamma_counts(Some(Arc::new(counts)), 95.5, 100.25);
         meas.set_neutron_counts(vec![42.0], 100.25);
@@ -904,7 +901,10 @@ mod tests {
             "2022-08-19T14:35:22"
         );
         assert_eq!(m.energy_calibration_model(), EnergyCalType::Polynomial);
-        assert_eq!(m.calibration_coeffs(), &[-1.5_f32, 2.9, 0.0005]);
+        assert_eq!(m.calibration_coeffs().len(), 3);
+        assert!((m.calibration_coeffs()[0] - (-1.5)).abs() < 1e-5);
+        assert!((m.calibration_coeffs()[1] - 2.9).abs() < 1e-5);
+        assert!((m.calibration_coeffs()[2] - 0.0005).abs() < 1e-6);
         assert_eq!(m.num_gamma_channels(), 1024);
         Ok(())
     }
@@ -915,9 +915,9 @@ mod tests {
         sf.set_instrument_id("987");
 
         let mut meas = Measurement::new();
-        let mut counts = vec![0.0_f32; 256];
+        let mut counts = vec![0.0_f64; 256];
         for (i, c) in counts.iter_mut().enumerate().take(255).skip(2) {
-            *c = (i as f32) * 2.0;
+            *c = (i as f64) * 2.0;
         }
         meas.set_gamma_counts(Some(Arc::new(counts)), 50.0, 60.0);
         if let Some(tp) = TimePoint::from_ymd_hms_micro(2019, 5, 11, 9, 8, 7, 0) {
@@ -958,7 +958,7 @@ mod tests {
         let mut sf = SpecFile::new();
         for sample in 1..=2 {
             let mut meas = Measurement::new();
-            let counts = vec![5.0_f32; 2048];
+            let counts = vec![5.0_f64; 2048];
             meas.set_gamma_counts(Some(Arc::new(counts)), 10.0, 11.0);
             let mut cal = EnergyCalibration::new();
             cal.set_polynomial(2048, &[0.0, 1.5], &[])?;

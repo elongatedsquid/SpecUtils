@@ -69,8 +69,8 @@ pub use measurement::{Measurement, gamma_integral};
 /// Represents a radiation spectrum file containing one or more [`Measurement`] records.
 #[derive(Debug, Clone)]
 pub struct SpecFile {
-    pub(crate) gamma_live_time: f32,
-    pub(crate) gamma_real_time: f32,
+    pub(crate) gamma_live_time: f64,
+    pub(crate) gamma_real_time: f64,
     pub(crate) gamma_count_sum: f64,
     pub(crate) neutron_counts_sum: f64,
     pub(crate) filename: String,
@@ -169,11 +169,11 @@ impl SpecFile {
         self.modified_since_decode = false;
     }
 
-    pub fn gamma_live_time(&self) -> f32 {
+    pub fn gamma_live_time(&self) -> f64 {
         self.gamma_live_time
     }
 
-    pub fn gamma_real_time(&self) -> f32 {
+    pub fn gamma_real_time(&self) -> f64 {
         self.gamma_real_time
     }
 
@@ -600,7 +600,7 @@ impl SpecFile {
 
     // --- Measurement-level setters through SpecFile ---
 
-    pub fn set_live_time(&mut self, lt: f32, meas: &Arc<Measurement>) -> Result<()> {
+    pub fn set_live_time(&mut self, lt: f64, meas: &Arc<Measurement>) -> Result<()> {
         let idx = self.find_measurement_index(meas).ok_or_else(|| {
             SpecUtilsError::SpecFile(
                 "SpecFile::set_live_time(...): measurement passed in didnt belong to this SpecFile"
@@ -618,7 +618,7 @@ impl SpecFile {
         Ok(())
     }
 
-    pub fn set_real_time(&mut self, rt: f32, meas: &Arc<Measurement>) -> Result<()> {
+    pub fn set_real_time(&mut self, rt: f64, meas: &Arc<Measurement>) -> Result<()> {
         let idx = self.find_measurement_index(meas).ok_or_else(|| {
             SpecUtilsError::SpecFile(
                 "SpecFile::set_real_time(...): measurement passed in didnt belong to this SpecFile"
@@ -732,9 +732,9 @@ impl SpecFile {
     pub fn set_contained_neutrons(
         &mut self,
         contained: bool,
-        counts: f32,
+        counts: f64,
         meas: &Arc<Measurement>,
-        neutron_live_time: f32,
+        neutron_live_time: f64,
     ) -> Result<()> {
         let idx = self.find_measurement_index(meas).ok_or_else(|| {
             SpecUtilsError::SpecFile(
@@ -746,7 +746,7 @@ impl SpecFile {
         m.contained_neutron = contained;
         if contained {
             m.neutron_counts = vec![counts];
-            m.neutron_counts_sum = f64::from(counts);
+            m.neutron_counts_sum = counts;
             m.neutron_live_time = if neutron_live_time > 0.0 && neutron_live_time.is_finite() {
                 neutron_live_time
             } else {
@@ -1513,6 +1513,446 @@ impl SpecFile {
             self.reset();
         }
         success && self.num_measurements() > 0
+    }
+
+    /// Parses an in-memory byte slice using `parser_type` (or auto-detects using
+    /// `file_ending_hint`).
+    pub fn load_from_bytes(
+        &mut self,
+        bytes: &[u8],
+        parser_type: ParserType,
+        file_ending_hint: &str,
+    ) -> bool {
+        use std::io::Cursor;
+
+        fn try_cur<'a, F>(sf: &mut SpecFile, bytes: &'a [u8], f: F) -> bool
+        where
+            F: FnOnce(&mut SpecFile, &mut Cursor<&'a [u8]>) -> bool,
+        {
+            let mut cur = Cursor::new(bytes);
+            if f(sf, &mut cur) && sf.num_measurements() > 0 {
+                return true;
+            }
+            sf.reset();
+            false
+        }
+
+        fn try_spc(sf: &mut SpecFile, bytes: &[u8]) -> bool {
+            try_cur(sf, bytes, SpecFile::load_from_binary_spc)
+                || try_cur(sf, bytes, SpecFile::load_from_iaea_spc)
+        }
+
+        fn try_radiacode(sf: &mut SpecFile, bytes: &[u8]) -> bool {
+            try_cur(sf, bytes, SpecFile::load_from_radiacode)
+                || try_cur(sf, bytes, SpecFile::load_from_radiacode_spectrogram)
+        }
+
+        fn try_spectraline(sf: &mut SpecFile, bytes: &[u8]) -> bool {
+            try_cur(sf, bytes, SpecFile::load_from_spectraline_spe)
+                || try_cur(sf, bytes, SpecFile::load_from_spectraline_spex)
+                || try_cur(sf, bytes, SpecFile::load_from_spectraline_spef)
+                || try_cur(sf, bytes, SpecFile::load_from_spectraline_sps)
+                || try_cur(sf, bytes, SpecFile::load_from_spectraline_iec)
+        }
+
+        let success = match parser_type {
+            ParserType::N42_2006 | ParserType::N42_2012 => {
+                try_cur(self, bytes, SpecFile::load_from_n42)
+            }
+            ParserType::Spc => try_spc(self, bytes),
+            ParserType::Exploranium => {
+                try_cur(self, bytes, SpecFile::load_from_binary_exploranium)
+                    || try_cur(self, bytes, SpecFile::load_from_gr135_txt)
+            }
+            ParserType::Pcf => try_cur(self, bytes, SpecFile::load_from_pcf),
+            ParserType::Chn => try_cur(self, bytes, SpecFile::load_from_chn),
+            ParserType::SpeIaea => try_cur(self, bytes, SpecFile::load_from_iaea),
+            ParserType::TxtOrCsv => try_cur(self, bytes, SpecFile::load_from_txt_or_csv),
+            ParserType::Cnf => try_cur(self, bytes, SpecFile::load_from_cnf),
+            ParserType::TracsMps => try_cur(self, bytes, SpecFile::load_from_tracs_mps),
+            ParserType::Aram => try_cur(self, bytes, SpecFile::load_from_aram),
+            ParserType::SPMDailyFile => {
+                try_cur(self, bytes, SpecFile::load_from_spectroscopic_daily_file)
+            }
+            ParserType::AmptekMca => try_cur(self, bytes, SpecFile::load_from_amptek_mca),
+            ParserType::OrtecListMode => try_cur(self, bytes, SpecFile::load_from_ortec_listmode),
+            ParserType::Tka => try_cur(self, bytes, SpecFile::load_from_tka),
+            ParserType::Asc => try_cur(self, bytes, SpecFile::load_from_asc),
+            ParserType::MultiAct => try_cur(self, bytes, SpecFile::load_from_multiact),
+            ParserType::Phd => try_cur(self, bytes, SpecFile::load_from_phd),
+            ParserType::Lzs => try_cur(self, bytes, SpecFile::load_from_lzs),
+            ParserType::ScanDataXml => try_cur(self, bytes, SpecFile::load_from_xml_scan_data),
+            ParserType::Json => try_cur(self, bytes, SpecFile::load_from_json),
+            ParserType::CaenHexagonGXml => try_cur(self, bytes, SpecFile::load_from_caen_gxml),
+            #[cfg(feature = "uri-spectra")]
+            ParserType::Uri => try_cur(self, bytes, SpecFile::load_from_uri),
+            ParserType::MicroRaider => self.load_from_micro_raider_from_data(bytes),
+            ParserType::RadiaCode => try_radiacode(self, bytes),
+            ParserType::SpectraLine => try_spectraline(self, bytes),
+            ParserType::AspectSpc => try_cur(self, bytes, SpecFile::load_from_aspect_spc),
+            ParserType::Mpa => try_cur(self, bytes, SpecFile::load_from_mpa),
+            ParserType::Auto => self.load_from_bytes_auto(bytes, file_ending_hint),
+        };
+
+        if !file_ending_hint.is_empty() {
+            self.set_filename(file_ending_hint);
+        }
+        if self.num_measurements() == 0 {
+            self.reset();
+        }
+        success && self.num_measurements() > 0
+    }
+
+    fn load_from_bytes_auto(&mut self, bytes: &[u8], file_ending_hint: &str) -> bool {
+        use std::io::Cursor;
+
+        fn try_cur<'a, F>(sf: &mut SpecFile, bytes: &'a [u8], f: F) -> bool
+        where
+            F: FnOnce(&mut SpecFile, &mut Cursor<&'a [u8]>) -> bool,
+        {
+            let mut cur = Cursor::new(bytes);
+            if f(sf, &mut cur) && sf.num_measurements() > 0 {
+                return true;
+            }
+            sf.reset();
+            false
+        }
+
+        fn try_spc(sf: &mut SpecFile, bytes: &[u8]) -> bool {
+            try_cur(sf, bytes, SpecFile::load_from_binary_spc)
+                || try_cur(sf, bytes, SpecFile::load_from_iaea_spc)
+        }
+
+        fn try_radiacode(sf: &mut SpecFile, bytes: &[u8]) -> bool {
+            try_cur(sf, bytes, SpecFile::load_from_radiacode)
+                || try_cur(sf, bytes, SpecFile::load_from_radiacode_spectrogram)
+        }
+
+        fn try_spectraline(sf: &mut SpecFile, bytes: &[u8]) -> bool {
+            try_cur(sf, bytes, SpecFile::load_from_spectraline_spe)
+                || try_cur(sf, bytes, SpecFile::load_from_spectraline_spex)
+                || try_cur(sf, bytes, SpecFile::load_from_spectraline_spef)
+                || try_cur(sf, bytes, SpecFile::load_from_spectraline_sps)
+                || try_cur(sf, bytes, SpecFile::load_from_spectraline_iec)
+        }
+
+        let mut tried_pcf = false;
+        let mut tried_spc = false;
+        let mut tried_aspect_spc = false;
+        let mut tried_n42 = false;
+        let mut tried_txt = false;
+        let mut tried_gr135 = false;
+        let mut tried_gr135_txt = false;
+        let mut tried_chn = false;
+        let mut tried_iaea = false;
+        let mut tried_cnf = false;
+        let mut tried_mps = false;
+        let mut tried_spm = false;
+        let mut tried_mca = false;
+        let mut tried_ortec_lm = false;
+        let mut tried_micro_raider = false;
+        let mut tried_aram = false;
+        let mut tried_tka = false;
+        let mut tried_multiact = false;
+        let mut tried_phd = false;
+        let mut tried_lzs = false;
+        let mut tried_xml_scan = false;
+        let mut tried_json = false;
+        let mut tried_gxml = false;
+        let mut tried_radiacode = false;
+        #[cfg(feature = "uri-spectra")]
+        let mut tried_uri = false;
+        let mut tried_spectraline = false;
+        let mut tried_asc = false;
+        let mut tried_mpa = false;
+
+        if !file_ending_hint.is_empty() {
+            let mut ext = file_ending_hint.to_owned();
+            if let Some(dot) = ext.rfind('.') {
+                ext = ext[(dot + 1)..].to_owned();
+            }
+            to_lower_ascii(&mut ext);
+
+            match ext.as_str() {
+                "pcf" => {
+                    tried_pcf = true;
+                    if try_cur(self, bytes, SpecFile::load_from_pcf) {
+                        return true;
+                    }
+                }
+                "dat" | "gr130" | "gr135" => {
+                    tried_gr135 = true;
+                    if try_cur(self, bytes, SpecFile::load_from_binary_exploranium) {
+                        return true;
+                    }
+                    tried_gr135_txt = true;
+                    if try_cur(self, bytes, SpecFile::load_from_gr135_txt) {
+                        return true;
+                    }
+                }
+                "spc" => {
+                    tried_spc = true;
+                    if try_spc(self, bytes) {
+                        return true;
+                    }
+                    tried_aspect_spc = true;
+                    if try_cur(self, bytes, SpecFile::load_from_aspect_spc) {
+                        return true;
+                    }
+                }
+                "n42" | "icd1" | "icd" => {
+                    tried_n42 = true;
+                    if try_cur(self, bytes, SpecFile::load_from_n42) {
+                        return true;
+                    }
+                }
+                "xml" => {
+                    tried_n42 = true;
+                    if try_cur(self, bytes, SpecFile::load_from_n42) {
+                        return true;
+                    }
+                    tried_micro_raider = true;
+                    if self.load_from_micro_raider_from_data(bytes) && self.num_measurements() > 0
+                    {
+                        return true;
+                    }
+                    self.reset();
+                    tried_xml_scan = true;
+                    if try_cur(self, bytes, SpecFile::load_from_xml_scan_data) {
+                        return true;
+                    }
+                    tried_radiacode = true;
+                    if try_radiacode(self, bytes) {
+                        return true;
+                    }
+                }
+                "chn" => {
+                    tried_chn = true;
+                    if try_cur(self, bytes, SpecFile::load_from_chn) {
+                        return true;
+                    }
+                }
+                "spe" => {
+                    tried_iaea = true;
+                    if try_cur(self, bytes, SpecFile::load_from_iaea) {
+                        return true;
+                    }
+                    tried_spectraline = true;
+                    if try_spectraline(self, bytes) {
+                        return true;
+                    }
+                }
+                "spex" | "spef" | "sps" | "iec" => {
+                    tried_spectraline = true;
+                    if try_spectraline(self, bytes) {
+                        return true;
+                    }
+                }
+                "tka" | "jac" => {
+                    tried_tka = true;
+                    if try_cur(self, bytes, SpecFile::load_from_tka) {
+                        return true;
+                    }
+                }
+                "asc" => {
+                    tried_asc = true;
+                    if try_cur(self, bytes, SpecFile::load_from_asc) {
+                        return true;
+                    }
+                }
+                "spm" => {
+                    tried_multiact = true;
+                    if try_cur(self, bytes, SpecFile::load_from_multiact) {
+                        return true;
+                    }
+                }
+                "txt" => {
+                    tried_spm = true;
+                    if try_cur(self, bytes, SpecFile::load_from_spectroscopic_daily_file) {
+                        return true;
+                    }
+                    tried_gr135_txt = true;
+                    if try_cur(self, bytes, SpecFile::load_from_gr135_txt) {
+                        return true;
+                    }
+                    tried_txt = true;
+                    if try_cur(self, bytes, SpecFile::load_from_txt_or_csv) {
+                        return true;
+                    }
+                }
+                "csv" => {
+                    tried_txt = true;
+                    if try_cur(self, bytes, SpecFile::load_from_txt_or_csv) {
+                        return true;
+                    }
+                }
+                "cnf" => {
+                    tried_cnf = true;
+                    if try_cur(self, bytes, SpecFile::load_from_cnf) {
+                        return true;
+                    }
+                }
+                "mps" => {
+                    tried_mps = true;
+                    if try_cur(self, bytes, SpecFile::load_from_tracs_mps) {
+                        return true;
+                    }
+                }
+                "gam" => {
+                    tried_aram = true;
+                    if try_cur(self, bytes, SpecFile::load_from_aram) {
+                        return true;
+                    }
+                }
+                "mca" => {
+                    tried_mca = true;
+                    if try_cur(self, bytes, SpecFile::load_from_amptek_mca) {
+                        return true;
+                    }
+                }
+                "lis" => {
+                    tried_ortec_lm = true;
+                    if try_cur(self, bytes, SpecFile::load_from_ortec_listmode) {
+                        return true;
+                    }
+                }
+                "phd" => {
+                    tried_phd = true;
+                    if try_cur(self, bytes, SpecFile::load_from_phd) {
+                        return true;
+                    }
+                }
+                "lzs" => {
+                    tried_lzs = true;
+                    if try_cur(self, bytes, SpecFile::load_from_lzs) {
+                        return true;
+                    }
+                }
+                "rco" | "rctrk" => {
+                    tried_radiacode = true;
+                    if try_radiacode(self, bytes) {
+                        return true;
+                    }
+                }
+                "json" => {
+                    tried_json = true;
+                    if try_cur(self, bytes, SpecFile::load_from_json) {
+                        return true;
+                    }
+                }
+                "gxml" => {
+                    tried_gxml = true;
+                    if try_cur(self, bytes, SpecFile::load_from_caen_gxml) {
+                        return true;
+                    }
+                }
+                "mpa" => {
+                    tried_mpa = true;
+                    if try_cur(self, bytes, SpecFile::load_from_mpa) {
+                        return true;
+                    }
+                }
+                _ => {}
+            }
+
+            #[cfg(feature = "uri-spectra")]
+            if ext == "uri" {
+                tried_uri = true;
+                if try_cur(self, bytes, SpecFile::load_from_uri) {
+                    return true;
+                }
+            }
+        }
+
+        if !tried_spc && try_spc(self, bytes) {
+            return true;
+        }
+        if !tried_gr135 && try_cur(self, bytes, SpecFile::load_from_binary_exploranium) {
+            return true;
+        }
+        if !tried_n42 && try_cur(self, bytes, SpecFile::load_from_n42) {
+            return true;
+        }
+        if !tried_pcf && try_cur(self, bytes, SpecFile::load_from_pcf) {
+            return true;
+        }
+        if !tried_chn && try_cur(self, bytes, SpecFile::load_from_chn) {
+            return true;
+        }
+        if !tried_iaea && try_cur(self, bytes, SpecFile::load_from_iaea) {
+            return true;
+        }
+        if !tried_asc && try_cur(self, bytes, SpecFile::load_from_asc) {
+            return true;
+        }
+        if !tried_spm && try_cur(self, bytes, SpecFile::load_from_spectroscopic_daily_file) {
+            return true;
+        }
+        if !tried_gr135_txt && try_cur(self, bytes, SpecFile::load_from_gr135_txt) {
+            return true;
+        }
+        if !tried_txt && try_cur(self, bytes, SpecFile::load_from_txt_or_csv) {
+            return true;
+        }
+        if !tried_cnf && try_cur(self, bytes, SpecFile::load_from_cnf) {
+            return true;
+        }
+        if !tried_mps && try_cur(self, bytes, SpecFile::load_from_tracs_mps) {
+            return true;
+        }
+        if !tried_mca && try_cur(self, bytes, SpecFile::load_from_amptek_mca) {
+            return true;
+        }
+        if !tried_micro_raider {
+            if self.load_from_micro_raider_from_data(bytes) && self.num_measurements() > 0 {
+                return true;
+            }
+            self.reset();
+        }
+        if !tried_aram && try_cur(self, bytes, SpecFile::load_from_aram) {
+            return true;
+        }
+        if !tried_spectraline && try_spectraline(self, bytes) {
+            return true;
+        }
+        if !tried_tka && try_cur(self, bytes, SpecFile::load_from_tka) {
+            return true;
+        }
+        if !tried_multiact && try_cur(self, bytes, SpecFile::load_from_multiact) {
+            return true;
+        }
+        if !tried_phd && try_cur(self, bytes, SpecFile::load_from_phd) {
+            return true;
+        }
+        if !tried_lzs && try_cur(self, bytes, SpecFile::load_from_lzs) {
+            return true;
+        }
+        if !tried_ortec_lm && try_cur(self, bytes, SpecFile::load_from_ortec_listmode) {
+            return true;
+        }
+        if !tried_xml_scan && try_cur(self, bytes, SpecFile::load_from_xml_scan_data) {
+            return true;
+        }
+        if !tried_json && try_cur(self, bytes, SpecFile::load_from_json) {
+            return true;
+        }
+        if !tried_gxml && try_cur(self, bytes, SpecFile::load_from_caen_gxml) {
+            return true;
+        }
+        if !tried_aspect_spc && try_cur(self, bytes, SpecFile::load_from_aspect_spc) {
+            return true;
+        }
+        #[cfg(feature = "uri-spectra")]
+        if !tried_uri && try_cur(self, bytes, SpecFile::load_from_uri) {
+            return true;
+        }
+        if !tried_radiacode && try_radiacode(self, bytes) {
+            return true;
+        }
+        if !tried_mpa && try_cur(self, bytes, SpecFile::load_from_mpa) {
+            return true;
+        }
+        false
     }
 
     fn load_file_auto(&mut self, filename: &str, file_ending_hint: &str) -> bool {

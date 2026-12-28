@@ -6,13 +6,13 @@ use crate::date_time::{
     DateParseEndianType, TimePoint, is_special, time_from_str, to_extended_iso_string,
 };
 use crate::parse_utils::{valid_latitude, valid_longitude};
-use crate::string_algo::{parse_double, parse_float};
+use crate::string_algo::parse_double;
 use crate::xml_dom::{XmlElem, XmlNode};
 use crate::{Result, SpecUtilsError};
 
 use std::f64::consts::PI;
 
-fn parse_child_float<'a, N: XmlElem<'a>>(parent: N, child_name: &str, answer: &mut f32) -> bool {
+fn parse_child_float<'a, N: XmlElem<'a>>(parent: N, child_name: &str, answer: &mut f64) -> bool {
     let Some(child) = parent.first_node(child_name) else {
         return false;
     };
@@ -20,7 +20,7 @@ fn parse_child_float<'a, N: XmlElem<'a>>(parent: N, child_name: &str, answer: &m
     if val_str.is_empty() {
         return false;
     }
-    if let Some(val) = parse_float(val_str) {
+    if let Some(val) = parse_double(val_str) {
         *answer = val;
         true
     } else {
@@ -53,15 +53,15 @@ pub struct GeographicPoint {
     /// Longitude in degrees (`NaN` if unspecified).
     pub longitude: f64,
     /// Elevation in meters (`NaN` if unspecified).
-    pub elevation: f32,
+    pub elevation: f64,
     /// Difference between elevation and earth's surface in meters (`NaN` if unspecified).
-    pub elevation_offset: f32,
+    pub elevation_offset: f64,
     /// Horizontal accuracy in meters (`NaN` if unspecified).
-    pub coords_accuracy: f32,
+    pub coords_accuracy: f64,
     /// Elevation accuracy in meters (`NaN` if unspecified).
-    pub elevation_accuracy: f32,
+    pub elevation_accuracy: f64,
     /// Elevation offset accuracy in meters (`NaN` if unspecified).
-    pub elevation_offset_accuracy: f32,
+    pub elevation_offset_accuracy: f64,
     /// Timestamp of the GPS fix.
     pub position_time: TimePoint,
 }
@@ -71,11 +71,11 @@ impl Default for GeographicPoint {
         Self {
             latitude: f64::NAN,
             longitude: f64::NAN,
-            elevation: f32::NAN,
-            elevation_offset: f32::NAN,
-            coords_accuracy: f32::NAN,
-            elevation_accuracy: f32::NAN,
-            elevation_offset_accuracy: f32::NAN,
+            elevation: f64::NAN,
+            elevation_offset: f64::NAN,
+            coords_accuracy: f64::NAN,
+            elevation_accuracy: f64::NAN,
+            elevation_offset_accuracy: f64::NAN,
             position_time: TimePoint::ZERO,
         }
     }
@@ -106,7 +106,7 @@ pub struct RelativeLocation {
     /// Storage representation.
     pub coord_type: CoordinateType,
     /// Raw coordinate triplet.
-    pub coordinates: [f32; 3],
+    pub coordinates: [f64; 3],
     /// Optional origin description.
     pub origin_description: String,
     /// Optional geographic origin.
@@ -117,7 +117,7 @@ impl Default for RelativeLocation {
     fn default() -> Self {
         Self {
             coord_type: CoordinateType::Undefined,
-            coordinates: [f32::NAN; 3],
+            coordinates: [f64::NAN; 3],
             origin_description: String::new(),
             origin_geo_point: None,
         }
@@ -126,111 +126,111 @@ impl Default for RelativeLocation {
 
 impl RelativeLocation {
     /// Sets cartesian `(dx, dy, dz)` coordinates.
-    pub fn from_cartesian(&mut self, dx: f32, dy: f32, dz: f32) {
+    pub fn from_cartesian(&mut self, dx: f64, dy: f64, dz: f64) {
         self.coord_type = CoordinateType::Cartesian;
         self.coordinates = [dx, dy, dz];
     }
 
     /// Sets polar `(azimuth, inclination, distance)` coordinates.
-    pub fn from_polar(&mut self, azimuth: f32, inclination: f32, distance: f32) {
+    pub fn from_polar(&mut self, azimuth: f64, inclination: f64, distance: f64) {
         self.coord_type = CoordinateType::Polar;
         self.coordinates = [azimuth, inclination, distance];
     }
 
     /// Horizontal displacement (`dx`).
-    pub fn dx(&self) -> f32 {
+    pub fn dx(&self) -> f64 {
         match self.coord_type {
-            CoordinateType::Undefined => return f32::NAN,
+            CoordinateType::Undefined => return f64::NAN,
             CoordinateType::Cartesian => return self.coordinates[0],
             CoordinateType::Polar => {}
         }
         if self.coordinates[2].is_nan() {
-            return f32::NAN;
+            return f64::NAN;
         }
         let deg_to_rad = PI / 180.0;
         let azimuth = deg_to_rad
             * if self.coordinates[0].is_nan() {
                 0.0
             } else {
-                f64::from(self.coordinates[0])
+                self.coordinates[0]
             };
         let inclination = deg_to_rad
             * if self.coordinates[1].is_nan() {
                 0.0
             } else {
-                f64::from(self.coordinates[1])
+                self.coordinates[1]
             };
-        let dist = f64::from(self.coordinates[2]);
-        (dist * azimuth.sin() * inclination.cos()) as f32
+        let dist = self.coordinates[2];
+        dist * azimuth.sin() * inclination.cos()
     }
 
     /// Vertical displacement (`dy`).
-    pub fn dy(&self) -> f32 {
+    pub fn dy(&self) -> f64 {
         match self.coord_type {
-            CoordinateType::Undefined => return f32::NAN,
+            CoordinateType::Undefined => return f64::NAN,
             CoordinateType::Cartesian => return self.coordinates[1],
             CoordinateType::Polar => {}
         }
         if self.coordinates[2].is_nan() {
-            return f32::NAN;
+            return f64::NAN;
         }
         let deg_to_rad = PI / 180.0;
         let inclination = deg_to_rad
             * if self.coordinates[1].is_nan() {
                 0.0
             } else {
-                f64::from(self.coordinates[1])
+                self.coordinates[1]
             };
-        let dist = f64::from(self.coordinates[2]);
-        (dist * inclination.sin()) as f32
+        let dist = self.coordinates[2];
+        dist * inclination.sin()
     }
 
     /// Displacement along detector axis (`dz`).
-    pub fn dz(&self) -> f32 {
+    pub fn dz(&self) -> f64 {
         match self.coord_type {
-            CoordinateType::Undefined => return f32::NAN,
+            CoordinateType::Undefined => return f64::NAN,
             CoordinateType::Cartesian => return self.coordinates[2],
             CoordinateType::Polar => {}
         }
         if self.coordinates[2].is_nan() {
-            return f32::NAN;
+            return f64::NAN;
         }
         let deg_to_rad = PI / 180.0;
         let azimuth = deg_to_rad
             * if self.coordinates[0].is_nan() {
                 0.0
             } else {
-                f64::from(self.coordinates[0])
+                self.coordinates[0]
             };
         let inclination = deg_to_rad
             * if self.coordinates[1].is_nan() {
                 0.0
             } else {
-                f64::from(self.coordinates[1])
+                self.coordinates[1]
             };
-        let dist = f64::from(self.coordinates[2]);
-        (dist * azimuth.cos() * inclination.cos()) as f32
+        let dist = self.coordinates[2];
+        dist * azimuth.cos() * inclination.cos()
     }
 
     /// Horizontal angle in degrees (`-180..=180`).
-    pub fn azimuth(&self) -> f32 {
+    pub fn azimuth(&self) -> f64 {
         match self.coord_type {
             CoordinateType::Undefined => return 0.0,
             CoordinateType::Polar => return self.coordinates[0],
             CoordinateType::Cartesian => {}
         }
         if self.coordinates[0].is_nan() || self.coordinates[2].is_nan() {
-            return f32::NAN;
+            return f64::NAN;
         }
         let rad_to_deg = 180.0 / PI;
-        let x = f64::from(self.coordinates[2]);
-        let y = f64::from(self.coordinates[0]);
+        let x = self.coordinates[2];
+        let y = self.coordinates[0];
         if x > 0.0 {
-            (rad_to_deg * (y / x).atan()) as f32
+            rad_to_deg * (y / x).atan()
         } else if x < 0.0 && y >= 0.0 {
-            ((rad_to_deg * (y / x).atan()) + 180.0) as f32
+            (rad_to_deg * (y / x).atan()) + 180.0
         } else if x < 0.0 && y < 0.0 {
-            ((rad_to_deg * (y / x).atan()) - 180.0) as f32
+            (rad_to_deg * (y / x).atan()) - 180.0
         } else if x == 0.0 && y > 0.0 {
             90.0
         } else if x == 0.0 && y < 0.0 {
@@ -241,40 +241,40 @@ impl RelativeLocation {
     }
 
     /// Vertical elevation angle in degrees (`-90..=90`).
-    pub fn inclination(&self) -> f32 {
+    pub fn inclination(&self) -> f64 {
         match self.coord_type {
             CoordinateType::Undefined => return 0.0,
             CoordinateType::Polar => return self.coordinates[1],
             CoordinateType::Cartesian => {}
         }
         if self.coordinates[1].is_nan() {
-            return f32::NAN;
+            return f64::NAN;
         }
         let rad_to_deg = 180.0 / PI;
         let x = if self.coordinates[0].is_nan() {
             0.0
         } else {
-            f64::from(self.coordinates[0])
+            self.coordinates[0]
         };
         let y = if self.coordinates[2].is_nan() {
             0.0
         } else {
-            f64::from(self.coordinates[2])
+            self.coordinates[2]
         };
         let z = if self.coordinates[1].is_nan() {
             0.0
         } else {
-            f64::from(self.coordinates[1])
+            self.coordinates[1]
         };
         let r = (x * x + y * y + z * z).sqrt();
-        if r.abs() <= f64::from(f32::EPSILON) {
+        if r.abs() <= f64::EPSILON {
             return 0.0;
         }
-        (rad_to_deg * (z / r).asin()) as f32
+        rad_to_deg * (z / r).asin()
     }
 
     /// Distance in millimeters.
-    pub fn distance(&self) -> f32 {
+    pub fn distance(&self) -> f64 {
         match self.coord_type {
             CoordinateType::Undefined => return 0.0,
             CoordinateType::Polar => return self.coordinates[2],
@@ -284,24 +284,24 @@ impl RelativeLocation {
             && self.coordinates[1].is_nan()
             && self.coordinates[2].is_nan()
         {
-            return f32::NAN;
+            return f64::NAN;
         }
         let x = if self.coordinates[0].is_nan() {
             0.0
         } else {
-            f64::from(self.coordinates[0])
+            self.coordinates[0]
         };
         let y = if self.coordinates[2].is_nan() {
             0.0
         } else {
-            f64::from(self.coordinates[2])
+            self.coordinates[2]
         };
         let z = if self.coordinates[1].is_nan() {
             0.0
         } else {
-            f64::from(self.coordinates[1])
+            self.coordinates[1]
         };
-        (x * x + y * y + z * z).sqrt() as f32
+        (x * x + y * y + z * z).sqrt()
     }
 }
 
@@ -310,19 +310,19 @@ impl RelativeLocation {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Orientation {
     /// Azimuth in degrees.
-    pub azimuth: f32,
+    pub azimuth: f64,
     /// Inclination in degrees.
-    pub inclination: f32,
+    pub inclination: f64,
     /// Roll in degrees.
-    pub roll: f32,
+    pub roll: f64,
 }
 
 impl Default for Orientation {
     fn default() -> Self {
         Self {
-            azimuth: f32::NAN,
-            inclination: f32::NAN,
-            roll: f32::NAN,
+            azimuth: f64::NAN,
+            inclination: f64::NAN,
+            roll: f64::NAN,
         }
     }
 }
@@ -347,7 +347,7 @@ pub struct LocationState {
     /// State element kind.
     pub state_type: StateType,
     /// Speed in m/s (`NaN` if unset).
-    pub speed: f32,
+    pub speed: f64,
     /// Optional geographic location.
     pub geo_location: Option<Arc<GeographicPoint>>,
     /// Optional relative location.
@@ -360,7 +360,7 @@ impl Default for LocationState {
     fn default() -> Self {
         Self {
             state_type: StateType::Undefined,
-            speed: f32::NAN,
+            speed: f64::NAN,
             geo_location: None,
             relative_location: None,
             orientation: None,
@@ -526,29 +526,29 @@ impl LocationState {
             let mut gp = XmlNode::new("GeographicPoint");
             make_float_el(&mut gp, "LatitudeValue", geo.latitude, true);
             make_float_el(&mut gp, "LongitudeValue", geo.longitude, true);
-            make_float_el(&mut gp, "ElevationValue", f64::from(geo.elevation), false);
+            make_float_el(&mut gp, "ElevationValue", geo.elevation, false);
             make_float_el(
                 &mut gp,
                 "ElevationOffsetValue",
-                f64::from(geo.elevation_offset),
+                geo.elevation_offset,
                 false,
             );
             make_float_el(
                 &mut gp,
                 "GeoPointAccuracyValue",
-                f64::from(geo.coords_accuracy),
+                geo.coords_accuracy,
                 false,
             );
             make_float_el(
                 &mut gp,
                 "ElevationAccuracyValue",
-                f64::from(geo.elevation_accuracy),
+                geo.elevation_accuracy,
                 false,
             );
             make_float_el(
                 &mut gp,
                 "ElevationOffsetAccuracyValue",
-                f64::from(geo.elevation_offset_accuracy),
+                geo.elevation_offset_accuracy,
                 false,
             );
             if !is_special(geo.position_time) {
@@ -569,19 +569,19 @@ impl LocationState {
             make_float_el(
                 &mut rel_node,
                 "RelativeLocationAzimuthValue",
-                f64::from(rel.azimuth()),
+                rel.azimuth(),
                 false,
             );
             make_float_el(
                 &mut rel_node,
                 "RelativeLocationInclinationValue",
-                f64::from(rel.inclination()),
+                rel.inclination(),
                 false,
             );
             make_float_el(
                 &mut rel_node,
                 "DistanceValue",
-                f64::from(rel.distance()),
+                rel.distance(),
                 false,
             );
 
@@ -603,21 +603,21 @@ impl LocationState {
 
         if let Some(ref orient) = self.orientation {
             let mut onode = XmlNode::new("Orientation");
-            make_float_el(&mut onode, "AzimuthValue", f64::from(orient.azimuth), false);
+            make_float_el(&mut onode, "AzimuthValue", orient.azimuth, false);
             make_float_el(
                 &mut onode,
                 "InclinationValue",
-                f64::from(orient.inclination),
+                orient.inclination,
                 false,
             );
-            make_float_el(&mut onode, "RollValue", f64::from(orient.roll), false);
+            make_float_el(&mut onode, "RollValue", orient.roll, false);
             state_vector.append_child(onode);
         }
 
         make_float_el(
             &mut state_vector,
             "SpeedValue",
-            f64::from(self.speed),
+            self.speed,
             false,
         );
         node.prepend_child(state_vector);
@@ -643,7 +643,7 @@ impl LocationState {
 }
 
 #[cfg(feature = "equality-checks")]
-fn test_float(lhs: f32, rhs: f32, name: &str, error_msg: &mut String) {
+fn test_float(lhs: f64, rhs: f64, name: &str, error_msg: &mut String) {
     if lhs.is_nan() && rhs.is_nan() {
         return;
     }
@@ -658,8 +658,8 @@ fn test_float(lhs: f32, rhs: f32, name: &str, error_msg: &mut String) {
         ));
         return;
     }
-    let diff = (f64::from(lhs) - f64::from(rhs)).abs();
-    let maxval = f64::from(lhs.abs().max(rhs.abs()));
+    let diff = (lhs - rhs).abs();
+    let maxval = lhs.abs().max(rhs.abs());
     if diff > maxval * 1.0e-5 && diff > 1.0e-4 {
         if !error_msg.is_empty() {
             error_msg.push('\n');
@@ -676,14 +676,14 @@ impl GeographicPoint {
     pub fn equal_enough(lhs: &Self, rhs: &Self) -> Result<()> {
         let mut error_msg = String::new();
         test_float(
-            lhs.latitude as f32,
-            rhs.latitude as f32,
+            lhs.latitude,
+            rhs.latitude,
             "GeographicPoint::latitude_",
             &mut error_msg,
         );
         test_float(
-            lhs.longitude as f32,
-            rhs.longitude as f32,
+            lhs.longitude,
+            rhs.longitude,
             "GeographicPoint::longitude_",
             &mut error_msg,
         );

@@ -11,7 +11,7 @@ use crate::energy_calibration::EnergyCalibration;
 use crate::spec_file::SpecFile;
 use crate::spec_file::enums::cleanup_flags;
 use crate::spec_file::measurement::Measurement;
-use crate::string_algo::{parse_float_bytes, split, split_to_floats_bytes, starts_with};
+use crate::string_algo::{parse_double_bytes, split, split_to_doubles_bytes, starts_with};
 
 /// Maximum Amptek MCA file size (2.5 MiB), well above expected 16k-channel spectra.
 const MAX_AMPTEK_FILE_SIZE: u64 = 2_621_440;
@@ -123,20 +123,20 @@ impl SpecFile {
             ));
         }
 
-        let mut energy_gain = 0.0_f32;
+        let mut energy_gain = 0.0_f64;
         let gain_info = get_amptek_mca_line_info(&filedata, b"GAIN - ");
         if !gain_info.is_empty() {
-            energy_gain = parse_float_bytes(gain_info).unwrap_or(0.0);
+            energy_gain = parse_double_bytes(gain_info).unwrap_or(0.0);
         }
 
         let lt_info = get_amptek_mca_line_info(&filedata, b"LIVE_TIME - ");
         if !lt_info.is_empty() {
-            meas.live_time = parse_float_bytes(lt_info).unwrap_or(0.0);
+            meas.live_time = parse_double_bytes(lt_info).unwrap_or(0.0);
         }
 
         let rt_info = get_amptek_mca_line_info(&filedata, b"REAL_TIME - ");
         if !rt_info.is_empty() {
-            meas.real_time = parse_float_bytes(rt_info).unwrap_or(0.0);
+            meas.real_time = parse_double_bytes(rt_info).unwrap_or(0.0);
         }
 
         let st_info = get_amptek_mca_line_info(&filedata, b"START_TIME - ");
@@ -162,22 +162,22 @@ impl SpecFile {
 
         let mut counts = Vec::new();
         let success =
-            split_to_floats_bytes(&filedata[datastart..datastart + datalen], &mut counts, 0);
+            split_to_doubles_bytes(&filedata[datastart..datastart + datalen], &mut counts, 0);
         if !success || counts.len() < 2 {
             return Err(());
         }
 
-        if energy_gain > 0.0 && f64::from(energy_gain) < 100.0 {
+        if energy_gain > 0.0 && energy_gain < 100.0 {
             let mut newcal = EnergyCalibration::new();
             if newcal
-                .set_polynomial(counts.len(), &[0.0_f32, energy_gain], &[])
+                .set_polynomial(counts.len(), &[0.0_f64, energy_gain], &[])
                 .is_ok()
             {
                 meas.energy_calibration = Arc::new(newcal);
             }
         }
 
-        meas.gamma_count_sum = counts.iter().map(|&f| f64::from(f)).sum();
+        meas.gamma_count_sum = counts.iter().copied().sum();
         meas.gamma_counts = Some(Arc::new(counts));
 
         if let Some(dp5start) = find_bytes(&filedata, b"<<DP5 CONFIGURATION>>")
@@ -271,7 +271,7 @@ mod tests {
         assert_eq!(m.num_gamma_channels(), 4);
         assert!((m.gamma_count_sum() - 30.0).abs() < 1e-6);
         assert!(m.energy_calibration().valid());
-        assert_eq!(m.calibration_coeffs(), &[0.0_f32, 0.5_f32]);
+        assert_eq!(m.calibration_coeffs(), &[0.0_f64, 0.5_f64]);
         assert!(m.remarks().iter().any(|r| r == "CLCK=20;"));
         assert!(m.remarks().iter().any(|r| r == "TPEA=1.6;"));
     }
@@ -285,7 +285,7 @@ mod tests {
         assert_eq!(sf.instrument_id(), "ABCDE");
         if let Ok(m) = sf.measurement_at_index(0) {
             // Default calibration applied by cleanup_after_load, not {0, 2048}.
-            assert_ne!(m.calibration_coeffs(), &[0.0_f32, 2048.0_f32]);
+            assert_ne!(m.calibration_coeffs(), &[0.0_f64, 2048.0_f64]);
         }
 
         // Failure resets self and rewinds stream to original offset.

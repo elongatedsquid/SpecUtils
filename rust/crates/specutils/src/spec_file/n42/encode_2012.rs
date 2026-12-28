@@ -55,7 +55,7 @@ fn add_calibration_to_2012_n42_xml(
                     valuestr.push(' ');
                 }
                 let v = coefs.get(j).copied().unwrap_or(0.0);
-                valuestr.push_str(&format_g(f64::from(v), 9, false));
+                valuestr.push_str(&format_g(v, 9, false));
             }
             Some("CoefficientValues")
         }
@@ -67,7 +67,7 @@ fn add_calibration_to_2012_n42_xml(
                     valuestr.push(' ');
                 }
                 let v = coefs.get(j).copied().unwrap_or(0.0);
-                valuestr.push_str(&format_g(f64::from(v), 9, false));
+                valuestr.push_str(&format_g(v, 9, false));
             }
             Some("CoefficientValues")
         }
@@ -108,8 +108,8 @@ fn add_calibration_to_2012_n42_xml(
                 energy_values.push(' ');
                 energy_dev_values.push(' ');
             }
-            energy_values.push_str(&format_g(f64::from(e), 9, false));
-            energy_dev_values.push_str(&format_g(f64::from(d), 9, false));
+            energy_values.push_str(&format_g(e, 9, false));
+            energy_dev_values.push_str(&format_g(d, 9, false));
         }
         let node = cal_node.get_or_insert_with(|| XmlNode::new("EnergyCalibration"));
         node.append_child(XmlNode::with_value("EnergyValues", energy_values));
@@ -268,7 +268,7 @@ fn add_spectra_to_measurement_node_in_2012_n42_xml(
                 if j > 0 {
                     channeldata.push(' ');
                 }
-                channeldata.push_str(&format_g(f64::from(val), 8, true));
+                channeldata.push_str(&format_g(val, 8, true));
             }
         }
 
@@ -278,7 +278,7 @@ fn add_spectra_to_measurement_node_in_2012_n42_xml(
                 if j > 0 {
                     neutcounts.push(' ');
                 }
-                neutcounts.push_str(&format_g(f64::from(val), 8, true));
+                neutcounts.push_str(&format_g(val, 8, true));
             }
         } else {
             neutcounts.push_str(&format_g(m.neutron_counts_sum, 8, true));
@@ -308,7 +308,7 @@ fn add_spectra_to_measurement_node_in_2012_n42_xml(
 
         if has_gamma {
             let mut spectrum = XmlNode::new("Spectrum");
-            if (f64::from(m.real_time) - f64::from(realtime_used)).abs() > 0.00001 {
+            if (m.real_time - realtime_used).abs() > 0.00001 {
                 spectrum.append_child(XmlNode::with_value(
                     "Remark",
                     format!("RealTime: PT{:.6}S", m.real_time),
@@ -363,7 +363,7 @@ fn add_spectra_to_measurement_node_in_2012_n42_xml(
             let mut gross = XmlNode::new("GrossCounts");
 
             if !has_gamma {
-                if (f64::from(m.real_time) - f64::from(realtime_used)).abs() > 0.00001 {
+                if (m.real_time - realtime_used).abs() > 0.00001 {
                     gross.append_child(XmlNode::with_value(
                         "Remark",
                         format!("RealTime: PT{:.6}S", m.real_time),
@@ -409,7 +409,7 @@ fn add_spectra_to_measurement_node_in_2012_n42_xml(
             dose.add_attr("radDetectorInformationReference", detnam.clone());
             dose.append_child(XmlNode::with_value(
                 "DoseRateValue",
-                format_g(f64::from(m.dose_rate), 8, true),
+                format_g(m.dose_rate, 8, true),
             ));
             dose_rate_nodes.push(dose);
         }
@@ -420,7 +420,7 @@ fn add_spectra_to_measurement_node_in_2012_n42_xml(
             exp.add_attr("radDetectorInformationReference", detnam.clone());
             exp.append_child(XmlNode::with_value(
                 "ExposureRateValue",
-                format_g(f64::from(m.exposure_rate), 8, true),
+                format_g(m.exposure_rate, 8, true),
             ));
             exposure_rate_nodes.push(exp);
         }
@@ -768,7 +768,7 @@ impl SpecFile {
                 let first_time = first_meas.start_time();
                 for (idx, m) in sample_meas.iter().enumerate().skip(1) {
                     well_behaving_samples =
-                        (f64::from(first_rt) - f64::from(m.real_time)).abs() < 0.00001;
+                        (first_rt - m.real_time).abs() < 0.00001;
                     if m.source_type != SourceType::Background || idx != 0 {
                         well_behaving_samples =
                             well_behaving_samples && (first_time == m.start_time());
@@ -819,7 +819,7 @@ impl SpecFile {
                 }
 
                 let mut sample_same_times = well_behaving_samples
-                    && (f64::from(max_rtime) - f64::from(min_rtime)).abs() < 0.00001;
+                    && (max_rtime - min_rtime).abs() < 0.00001;
 
                 for m in smeas.iter().skip(1) {
                     if !sample_same_times {

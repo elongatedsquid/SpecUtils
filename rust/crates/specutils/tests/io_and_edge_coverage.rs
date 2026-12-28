@@ -73,7 +73,7 @@ fn sample_specfile() -> SpecFile {
     );
     let _ = loc;
     m.set_gamma_counts(
-        Some(Arc::new((0..64).map(|i| (i + 1) as f32).collect())),
+        Some(Arc::new((0..64).map(|i| (i + 1) as f64).collect())),
         50.0,
         52.0,
     );
@@ -355,4 +355,81 @@ fn test_xml_dom_helpers_and_derived_variants_and_write_txt() {
             & derived_data_properties::IS_DERIVED,
         0
     );
+}
+
+#[test]
+fn test_load_from_bytes_and_f64_serde_roundtrip() {
+    use specutils::spec_file::{
+        DetectorAnalysis, DetectorAnalysisResult, MultimediaData, MultimediaEncodingType,
+    };
+
+    let sf = sample_specfile();
+    let samples = sf.sample_numbers().clone();
+    let dets: BTreeSet<i32> = sf.detector_numbers().iter().copied().collect();
+
+    // Roundtrip through N42-2012, IAEA SPE, CHN, and CSV via load_from_bytes
+    for (fmt, hint) in [
+        (SaveSpectrumAsType::N42_2012, "sample.n42"),
+        (SaveSpectrumAsType::SpeIaea, "sample.spe"),
+        (SaveSpectrumAsType::Chn, "sample.chn"),
+        (SaveSpectrumAsType::Csv, "sample.csv"),
+    ] {
+        let mut buf = Vec::new();
+        sf.write(&mut buf, &samples, &dets, fmt).unwrap();
+
+        let mut loaded = SpecFile::new();
+        assert!(
+            loaded.load_from_bytes(&buf, ParserType::Auto, hint),
+            "load_from_bytes failed for {fmt:?}"
+        );
+        assert_eq!(loaded.num_measurements(), 1);
+        assert_eq!(loaded.measurement_at_index(0).unwrap().num_gamma_channels(), 64);
+    }
+
+    // Empty / invalid bytes cleanly return false
+    let mut empty_sf = SpecFile::new();
+    assert!(!empty_sf.load_from_bytes(&[], ParserType::Auto, "empty.n42"));
+    assert!(!empty_sf.load_from_bytes(b"not a spectrum file", ParserType::Auto, "bad.bin"));
+
+    // Verify f64 precision above 2^24 (~16.77M) counts per channel
+    let exact_high_count = 20_000_001.0_f64;
+    let mut m = Measurement::new();
+    m.set_gamma_counts(Some(Arc::new(vec![exact_high_count, 20_000_002.0])), 10.0, 10.5);
+    let counts = m.gamma_counts().unwrap();
+    assert_eq!(counts[0], 20_000_001.0_f64);
+    assert_eq!(counts[1], 20_000_002.0_f64);
+
+    // Verify serde roundtrip on DetectorAnalysis, MultimediaData, TimePoint
+    let analysis = DetectorAnalysis {
+        algorithm_name: "TestRIID".to_owned(),
+        algorithm_creator: "Vendor".to_owned(),
+        algorithm_description: "Test".to_owned(),
+        algorithm_result_description: "Cs-137".to_owned(),
+        algorithm_component_versions: vec![("core".to_owned(), "1.2.3".to_owned())],
+        remarks: vec!["ok".to_owned()],
+        results: vec![DetectorAnalysisResult {
+            nuclide: "Cs-137".to_owned(),
+            nuclide_type: "Industrial".to_owned(),
+            id_confidence: "High".to_owned(),
+            activity: 1234.567890123,
+            dose_rate: 0.42,
+            ..DetectorAnalysisResult::default()
+        }],
+        ..DetectorAnalysis::default()
+    };
+    let json = serde_json::to_string(&analysis).unwrap();
+    let decoded: DetectorAnalysis = serde_json::from_str(&json).unwrap();
+    assert_eq!(decoded, analysis);
+
+    let media = MultimediaData {
+        data_encoding: MultimediaEncodingType::BinaryBase64,
+        mime_type: "image/png".to_owned(),
+        descriptions: "sample photo".to_owned(),
+        capture_start_time: TimePoint::from_micros(1_680_000_000_000_000),
+        data: vec![0x89, 0x50, 0x4E, 0x47],
+        ..MultimediaData::default()
+    };
+    let mjson = serde_json::to_string(&media).unwrap();
+    let mdecoded: MultimediaData = serde_json::from_str(&mjson).unwrap();
+    assert_eq!(mdecoded, media);
 }

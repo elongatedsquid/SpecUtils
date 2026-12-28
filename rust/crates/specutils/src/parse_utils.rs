@@ -3,7 +3,7 @@
 use std::io::{BufRead, Read, Write};
 
 use crate::string_algo::{
-    icontains_bytes, iequals_ascii, ireplace_all, levenshtein_distance, parse_float, split,
+    icontains_bytes, iequals_ascii, ireplace_all, levenshtein_distance, parse_double, split,
     to_lower_ascii, trim,
 };
 use crate::{Result, SpecUtilsError};
@@ -177,9 +177,9 @@ pub fn safe_get_line_str<R: BufRead>(
 /// and writes only non-zero values (optionally clamping `<= 2 * f32::MIN_POSITIVE` to `0.0`
 /// and accumulating the exact `f64` sum in the same pass).
 pub(crate) fn expand_counted_zeros_fast(
-    data: &[f32],
+    data: &[f64],
     clamp_cambio_min_positive: bool,
-) -> Result<(Vec<f32>, f64)> {
+) -> Result<(Vec<f64>, f64)> {
     let ninput = data.len();
 
     // Pass 1: validate and compute exact output length (touches only the compact input slice).
@@ -225,11 +225,11 @@ pub(crate) fn expand_counted_zeros_fast(
     }
 
     // Pass 2: single zeroed allocation (`calloc`), writing only non-zero entries.
-    let mut answer = vec![0.0_f32; total_len];
+    let mut answer = vec![0.0_f64; total_len];
     let mut sum = 0.0_f64;
     let mut out_idx = 0usize;
     let mut i = 0usize;
-    let min_pos_thresh = 2.0 * f32::MIN_POSITIVE;
+    let min_pos_thresh = 2.0 * f64::MIN_POSITIVE;
     while i < ninput {
         let mut val = data[i];
         if val != 0.0 || i + 1 == ninput || data[i + 1] == 0.0 {
@@ -238,7 +238,7 @@ pub(crate) fn expand_counted_zeros_fast(
             }
             if val != 0.0 {
                 answer[out_idx] = val;
-                sum += f64::from(val);
+                sum += val;
             }
             out_idx += 1;
         } else {
@@ -254,15 +254,15 @@ pub(crate) fn expand_counted_zeros_fast(
 
 /// Expands N42 counted-zeros compression (`0.0, N` -> `N` zeros).
 // Ported from: src/ParseUtils.cpp:expand_counted_zeros
-pub fn expand_counted_zeros(data: &[f32]) -> Result<Vec<f32>> {
+pub fn expand_counted_zeros(data: &[f64]) -> Result<Vec<f64>> {
     expand_counted_zeros_fast(data, false).map(|(v, _)| v)
 }
 
-/// Performs N42 counted-zero compression (treating values with `|x| < 10*f32::MIN_POSITIVE` as 0).
+/// Performs N42 counted-zero compression (treating values with `|x| < 10*f64::MIN_POSITIVE` as 0).
 // Ported from: src/ParseUtils.cpp:compress_to_counted_zeros
-pub fn compress_to_counted_zeros(input: &[f32]) -> Vec<f32> {
+pub fn compress_to_counted_zeros(input: &[f64]) -> Vec<f64> {
     let mut results = Vec::new();
-    let epsilon = 10.0_f32 * f32::MIN_POSITIVE;
+    let epsilon = 10.0_f64 * f64::MIN_POSITIVE;
     let nbin = input.len();
     let mut bin = 0usize;
 
@@ -278,7 +278,7 @@ pub fn compress_to_counted_zeros(input: &[f32]) -> Vec<f32> {
                 nbin_zeroes += 1;
                 bin += 1;
             }
-            results.push(nbin_zeroes as f32);
+            results.push(nbin_zeroes as f64);
         }
     }
 
@@ -506,7 +506,7 @@ fn parse_iostream_i32(s: &str) -> Option<i32> {
 
 /// Extracts speed in m/s from a remark string (e.g. `"Speed = 5 mph"` or `"V=221.14cm/s"`).
 // Ported from: src/ParseUtils.cpp:speed_from_remark
-pub fn speed_from_remark(remark: &str) -> Result<f32> {
+pub fn speed_from_remark(remark: &str) -> Result<f64> {
     let mut lower = remark.to_owned();
     to_lower_ascii(&mut lower);
 
@@ -526,7 +526,7 @@ pub fn speed_from_remark(remark: &str) -> Result<f32> {
         return Err(SpecUtilsError::Parse("not found".to_owned()));
     };
 
-    let Some(speed) = parse_float(speedstr) else {
+    let Some(speed) = parse_double(speedstr) else {
         return Err(SpecUtilsError::Parse(format!(
             "invalid speed value ('{speedstr}')."
         )));
@@ -536,13 +536,13 @@ pub fn speed_from_remark(remark: &str) -> Result<f32> {
         if !b.is_ascii_digit() && !matches!(b, b' ' | b'\t' | b'.') {
             let unitstr = &speedstr[i..];
             let conversion = if unitstr.starts_with("m/s") {
-                1.0_f32
+                1.0_f64
             } else if unitstr.starts_with("mph") {
-                0.44704_f32
+                0.44704_f64
             } else if unitstr.starts_with("cm/s") {
-                0.01_f32
+                0.01_f64
             } else {
-                0.0_f32
+                0.0_f64
             };
             return Ok(conversion * speed);
         }
@@ -587,7 +587,7 @@ pub fn detector_name_from_remark(remark: &str) -> String {
     String::new()
 }
 
-fn pos_from_remark_helper(remark: &str, label: &str) -> Result<f32> {
+fn pos_from_remark_helper(remark: &str, label: &str) -> Result<f64> {
     let lower = remark.to_ascii_lowercase();
     let Some(pos) = lower.find(label) else {
         return Err(SpecUtilsError::Parse("Not found".to_owned()));
@@ -598,24 +598,24 @@ fn pos_from_remark_helper(remark: &str, label: &str) -> Result<f32> {
             "No characters after '{label}'"
         )));
     }
-    parse_float(rest).ok_or_else(|| SpecUtilsError::Parse(format!("'{rest}' not numeric value.")))
+    parse_double(rest).ok_or_else(|| SpecUtilsError::Parse(format!("'{rest}' not numeric value.")))
 }
 
 /// Extracts `dx=` value from a remark string.
 // Ported from: src/ParseUtils.cpp:dx_from_remark
-pub fn dx_from_remark(remark: &str) -> Result<f32> {
+pub fn dx_from_remark(remark: &str) -> Result<f64> {
     pos_from_remark_helper(remark, "dx=")
 }
 
 /// Extracts `dy=` value from a remark string.
 // Ported from: src/ParseUtils.cpp:dy_from_remark
-pub fn dy_from_remark(remark: &str) -> Result<f32> {
+pub fn dy_from_remark(remark: &str) -> Result<f64> {
     pos_from_remark_helper(remark, "dy=")
 }
 
 /// Extracts `dz=` value from a remark string.
 // Ported from: src/ParseUtils.cpp:dz_from_remark
-pub fn dz_from_remark(remark: &str) -> Result<f32> {
+pub fn dz_from_remark(remark: &str) -> Result<f64> {
     pos_from_remark_helper(remark, "dz=")
 }
 
@@ -645,7 +645,7 @@ pub fn distance_from_pcf_title(remark: &str) -> String {
 
 /// Returns dose-rate unit conversion factor relative to `1.0 uSv/h`.
 // Ported from: src/ParseUtils.cpp:dose_units_usvPerH
-pub fn dose_units_usv_per_h(bytes: &[u8]) -> Result<f32> {
+pub fn dose_units_usv_per_h(bytes: &[u8]) -> Result<f64> {
     if bytes.is_empty() {
         return Err(SpecUtilsError::Parse("no dose units specified.".to_owned()));
     }
@@ -704,10 +704,10 @@ pub fn convert_n42_instrument_type_from_2006_to_2012(classcode: &str) -> &str {
     }
 }
 
-/// Rounds and clamps a `f32` to the nearest representable `u32`, matching C++
+/// Rounds and clamps a `f64` to the nearest representable `u32`, matching C++
 /// `SpecUtils::float_to_integral<uint32_t>` (NaN/Inf/negative -> `0`, `>= 2^32` -> `u32::MAX`).
 // Ported from: SpecUtils/ParseUtils.h:float_to_integral
-pub fn float_to_u32(val: f32) -> u32 {
+pub fn float_to_u32(val: f64) -> u32 {
     if val.is_nan() || val.is_infinite() {
         return 0;
     }
@@ -715,23 +715,21 @@ pub fn float_to_u32(val: f32) -> u32 {
     if rounded.is_sign_negative() {
         return 0;
     }
-    // `2^32` as f32 is exact (`4294967296.0`); anything `< 2^32` fits in `u32`.
-    if rounded >= 4_294_967_296.0_f32 {
+    if rounded >= 4_294_967_296.0_f64 {
         return u32::MAX;
     }
     rounded as u32
 }
 
-/// Rounds and clamps a `f32` to the nearest representable `i32`, matching C++
+/// Rounds and clamps a `f64` to the nearest representable `i32`, matching C++
 /// `SpecUtils::float_to_integral<int32_t>`.
 // Ported from: SpecUtils/ParseUtils.h:float_to_integral
-pub fn float_to_i32(val: f32) -> i32 {
+pub fn float_to_i32(val: f64) -> i32 {
     if val.is_nan() || val.is_infinite() {
         return 0;
     }
     let rounded = val.round();
-    // `frexp` exponent check: `|rounded| < 2^31` fits; `>= 2^31` clamps to MIN or MAX.
-    if rounded.abs() >= 2_147_483_648.0_f32 {
+    if rounded.abs() >= 2_147_483_648.0_f64 {
         return if rounded.is_sign_negative() {
             i32::MIN
         } else {
@@ -741,8 +739,8 @@ pub fn float_to_i32(val: f32) -> i32 {
     rounded as i32
 }
 
-/// Rounds and clamps a `f32` to the nearest representable `u16`.
-pub fn float_to_u16(val: f32) -> u16 {
+/// Rounds and clamps a `f64` to the nearest representable `u16`.
+pub fn float_to_u16(val: f64) -> u16 {
     if val.is_nan() || val.is_infinite() {
         return 0;
     }
@@ -750,7 +748,7 @@ pub fn float_to_u16(val: f32) -> u16 {
     if rounded.is_sign_negative() {
         return 0;
     }
-    if rounded >= 65_536.0_f32 {
+    if rounded >= 65_536.0_f64 {
         return u16::MAX;
     }
     rounded as u16

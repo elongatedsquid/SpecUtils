@@ -6,7 +6,7 @@ use crate::date_time::{
 };
 use crate::spec_file::analysis::{DetectorAnalysis, DetectorAnalysisResult};
 use crate::spec_file::n42::helpers::{format_sci_1_8_upper, trim_xml_ws, xml_value_to_flt};
-use crate::string_algo::{icontains, iequals_ascii, istarts_with, parse_float, starts_with, trim};
+use crate::string_algo::{icontains, iequals_ascii, istarts_with, parse_double, starts_with, trim};
 use crate::xml_dom::{XmlElem, XmlNode};
 
 /// Populates `analysis` from an N42-2006 or N42-2012 `<AnalysisResults>` (or RadSeeker
@@ -267,7 +267,7 @@ pub(crate) fn set_analysis_info_from_n42_with_parent<'a, N: XmlElem<'a>>(
                 }
 
                 xml_value_to_flt(Some(nuc_activity_node), &mut result.activity);
-                result.activity *= activity_units as f32;
+                result.activity *= activity_units;
             }
 
             if let Some(pos) = position_node
@@ -317,7 +317,7 @@ pub(crate) fn set_analysis_info_from_n42_with_parent<'a, N: XmlElem<'a>>(
         xml_value_to_flt(avrg_dose_node, &mut result.dose_rate);
 
         if let Some(td_node) = total_dose_node {
-            let mut total_dose = 0.0_f32;
+            let mut total_dose = 0.0_f64;
             xml_value_to_flt(Some(td_node), &mut total_dose);
             if result.dose_rate > 0.0 && total_dose > 0.0 {
                 result.real_time = 3600.0 * total_dose / result.dose_rate;
@@ -361,7 +361,7 @@ pub fn add_analysis_results_to_2012_n42(ana: &DetectorAnalysis, rad_instrument_d
         analysis_results.append_child(XmlNode::with_value("AnalysisStartDateTime", dt));
     }
 
-    if ana.analysis_computation_duration > f32::EPSILON {
+    if ana.analysis_computation_duration > f64::EPSILON {
         let dur = format!("PT{:.6}S", ana.analysis_computation_duration);
         analysis_results.append_child(XmlNode::with_value("AnalysisComputationDuration", dur));
     }
@@ -433,14 +433,14 @@ pub fn add_analysis_results_to_2012_n42(ana: &DetectorAnalysis, rad_instrument_d
             if result.activity >= 0.0 {
                 let mut act_node = XmlNode::with_value(
                     "NuclideActivityValue",
-                    format_sci_1_8_upper(f64::from(result.activity / 1000.0)),
+                    format_sci_1_8_upper(result.activity / 1000.0),
                 );
                 act_node.add_attr("units", "kBq");
                 nuclide_node.append_child(act_node);
             }
 
             if !result.id_confidence.is_empty() {
-                if let Some(dummy) = parse_float(&result.id_confidence)
+                if let Some(dummy) = parse_double(&result.id_confidence)
                     && (0.0..=100.0).contains(&dummy)
                 {
                     nuclide_node.append_child(XmlNode::with_value(
@@ -504,13 +504,13 @@ pub fn add_analysis_results_to_2012_n42(ana: &DetectorAnalysis, rad_instrument_d
             }
             let mut avg_dose = XmlNode::with_value(
                 "AverageDoseRateValue",
-                format_sci_1_8_upper(f64::from(result.dose_rate)),
+                format_sci_1_8_upper(result.dose_rate),
             );
             avg_dose.add_attr("units", "\u{00b5}Sv/h");
             dose_res.append_child(avg_dose);
 
             if result.real_time > 0.0 {
-                let total_dose = f64::from(result.dose_rate) * f64::from(result.real_time) / 3600.0;
+                let total_dose = result.dose_rate * result.real_time / 3600.0;
                 let mut total_node =
                     XmlNode::with_value("TotalDoseValue", format_sci_1_8_upper(total_dose));
                 total_node.add_attr("units", "\u{00b5}Sv");

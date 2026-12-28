@@ -21,8 +21,8 @@ use crate::spec_file::SpecFile;
 use crate::spec_file::enums::{SourceType, cleanup_flags};
 use crate::spec_file::measurement::Measurement;
 use crate::string_algo::{
-    cp1251_to_utf8, is_c_space, parse_float, parse_int, parse_int_bytes, split_to_floats,
-    split_to_floats_bytes, to_lower_ascii, trim, trim_bytes,
+    cp1251_to_utf8, is_c_space, parse_double, parse_int, parse_int_bytes, split_to_doubles,
+    split_to_doubles_bytes, to_lower_ascii, trim, trim_bytes,
 };
 
 const MAX_SPE_FILE_SIZE: usize = 16 * 1024 * 1024;
@@ -153,14 +153,14 @@ struct ParsedSpectraLineHeader {
     has_start_time: bool,
     has_live_time: bool,
     has_real_time: bool,
-    live_time: f32,
-    real_time: f32,
+    live_time: f64,
+    real_time: f64,
     title: String,
     detector_id: String,
     instrument_model: String,
-    energy_poly_coeffs: Vec<f32>,
+    energy_poly_coeffs: Vec<f64>,
     has_dose_rate: bool,
-    dose_rate: f32,
+    dose_rate: f64,
     spectrsize: i32,
     meas_remarks: Vec<String>,
     meas_parse_warnings: Vec<String>,
@@ -208,14 +208,14 @@ fn parse_spectraline_header_kv(kv: &BTreeMap<String, String>, p: &mut ParsedSpec
 
         let tlive = get("TLIVE");
         if !tlive.is_empty()
-            && let Some(v) = parse_float(tlive)
+            && let Some(v) = parse_double(tlive)
         {
             p.live_time = v;
             p.has_live_time = true;
         }
         let treal = get("TREAL");
         if !treal.is_empty()
-            && let Some(v) = parse_float(treal)
+            && let Some(v) = parse_double(treal)
         {
             p.real_time = v;
             p.has_real_time = true;
@@ -243,7 +243,7 @@ fn parse_spectraline_header_kv(kv: &BTreeMap<String, String>, p: &mut ParsedSpec
         let energy = get("ENERGY");
         if !energy.is_empty() {
             let mut coeffs = Vec::new();
-            if split_to_floats(energy, &mut coeffs) && coeffs.len() >= 2 {
+            if split_to_doubles(energy, &mut coeffs) && coeffs.len() >= 2 {
                 if coeffs[0].floor() == coeffs[0]
                     && coeffs.len() >= 3
                     && coeffs[0] > 0.0
@@ -273,7 +273,7 @@ fn parse_spectraline_header_kv(kv: &BTreeMap<String, String>, p: &mut ParsedSpec
     {
         let dr = get("DOSERATE");
         if !dr.is_empty() {
-            if let Some(v) = parse_float(dr) {
+            if let Some(v) = parse_double(dr) {
                 p.dose_rate = v;
                 p.has_dose_rate = true;
             } else {
@@ -349,13 +349,13 @@ fn parse_spectraline_header_kv(kv: &BTreeMap<String, String>, p: &mut ParsedSpec
     }
 }
 
-/// Reads `nchannels` little-endian `i32` counts from `bytes` into `Vec<f32>`.
+/// Reads `nchannels` little-endian `i32` counts from `bytes` into `Vec<f64>`.
 // Ported from: src/SpecFile_lsrm.cpp:read_int32le_spectrum
-fn read_int32le_spectrum(bytes: &[u8], nchannels: usize) -> Vec<f32> {
+fn read_int32le_spectrum(bytes: &[u8], nchannels: usize) -> Vec<f64> {
     let mut out = Vec::with_capacity(nchannels);
     for i in 0..nchannels {
         let v = read_i32le(bytes, 4 * i).unwrap_or(0);
-        out.push(v as f32);
+        out.push(v as f64);
     }
     out
 }
@@ -369,7 +369,7 @@ fn find_spectr_marker_utf16le(raw: &[u8], pos: usize) -> Option<usize> {
 }
 
 struct ParsedSpeBlock {
-    channel_counts: Option<Arc<Vec<f32>>>,
+    channel_counts: Option<Arc<Vec<f64>>>,
     header: ParsedSpectraLineHeader,
 }
 
@@ -424,7 +424,7 @@ fn apply_parsed_to_measurement(
     let mut remarks = p.header.meas_remarks.clone();
     if p.header.has_dose_rate {
         // Match C++ `std::to_string(float)` (`%.6f`).
-        remarks.push(format!("DOSERATE: {:.6}", f64::from(p.header.dose_rate)));
+        remarks.push(format!("DOSERATE: {:.6}", p.header.dose_rate));
     }
     if !remarks.is_empty() {
         meas.set_remarks(remarks);
@@ -1380,13 +1380,13 @@ impl SpecFile {
             // Record 2 (IEC 1455 §4.6-4.8): live time, real time, declared number of channels.
             let (live_time_val, real_time_val, declared_nchannels) = {
                 let mut nums = Vec::new();
-                if !split_to_floats_bytes(&lines[1], &mut nums, 0) || nums.len() < 3 {
+                if !split_to_doubles_bytes(&lines[1], &mut nums, 0) || nums.len() < 3 {
                     return Err(());
                 }
                 let declared = nums[2];
                 if !declared.is_finite()
-                    || declared < (SM_MIN_CHANNELS as f32)
-                    || declared > (SM_MAX_CHANNELS as f32)
+                    || declared < (SM_MIN_CHANNELS as f64)
+                    || declared > (SM_MAX_CHANNELS as f64)
                     || declared.floor() != declared
                 {
                     return Err(());
@@ -1432,7 +1432,7 @@ impl SpecFile {
 
             // Record 4: energy polynomial coefficients (c0, c1, c2, c3).
             let mut energy_coeffs = Vec::new();
-            let _ = split_to_floats_bytes(&lines[3], &mut energy_coeffs, 0);
+            let _ = split_to_doubles_bytes(&lines[3], &mut energy_coeffs, 0);
 
             // Record 5 (IEC 1455 §4.12): FWHM polynomial coefficients.
             if !lines[4].is_empty() {
@@ -1482,13 +1482,13 @@ impl SpecFile {
                 if ln.is_empty() {
                     continue;
                 }
-                if !split_to_floats_bytes(ln, &mut vals, 0) {
+                if !split_to_doubles_bytes(ln, &mut vals, 0) {
                     continue;
                 }
                 if !(2..=6).contains(&vals.len()) {
                     continue;
                 }
-                if !vals[0].is_finite() || vals[0] < 0.0 || vals[0] >= (SM_MAX_CHANNELS as f32) {
+                if !vals[0].is_finite() || vals[0] < 0.0 || vals[0] >= (SM_MAX_CHANNELS as f64) {
                     continue;
                 }
                 let ch = vals[0] as i32;
@@ -1754,7 +1754,7 @@ mod tests {
             "2023-03-15T14:25:36"
         );
         assert_eq!(m.energy_calibration_model(), EnergyCalType::Polynomial);
-        assert_eq!(m.calibration_coeffs(), &[-1.0_f32, 0.5, 0.0001]);
+        assert_eq!(m.calibration_coeffs(), &[-1.0_f64, 0.5, 0.0001]);
         assert!(m.remarks().contains(&"Operator: Ivan".to_owned()));
         assert!(m.remarks().contains(&"DOSERATE: 1.250000".to_owned()));
         assert!(m.parse_warnings().is_empty());
@@ -1780,7 +1780,7 @@ mod tests {
                 to_extended_iso_string(m.start_time()),
                 "2024-11-02T09:10:11"
             );
-            assert_eq!(m.calibration_coeffs(), &[0.0_f32, 2.5]);
+            assert_eq!(m.calibration_coeffs(), &[0.0_f64, 2.5]);
         }
         Ok(())
     }
@@ -1801,9 +1801,9 @@ mod tests {
         assert_eq!(fg.title(), "SampleF");
         assert_eq!(fg.live_time(), 300.0);
         assert_eq!(fg.real_time(), 310.0);
-        assert_eq!(fg.calibration_coeffs(), &[0.5_f32, 1.25]);
+        assert_eq!(fg.calibration_coeffs(), &[0.5_f64, 1.25]);
         // Background inherited foreground's calibration because channel counts match.
-        assert_eq!(bg.calibration_coeffs(), &[0.5_f32, 1.25]);
+        assert_eq!(bg.calibration_coeffs(), &[0.5_f64, 1.25]);
         assert!(
             sf.remarks()
                 .iter()

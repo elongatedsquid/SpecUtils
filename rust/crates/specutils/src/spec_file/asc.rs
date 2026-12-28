@@ -17,23 +17,23 @@ use crate::spec_file::SpecFile;
 use crate::spec_file::enums::{OccupancyStatus, SourceType, cleanup_flags};
 use crate::spec_file::measurement::Measurement;
 use crate::string_algo::{
-    icontains, iequals_ascii, istarts_with, parse_float, parse_int, split, split_to_floats,
+    icontains, iequals_ascii, istarts_with, parse_double, parse_int, split, split_to_doubles,
     to_lower_ascii_copy, trim, trim_copy, utf8_limit_str_size,
 };
 use crate::{Result, SpecUtilsError};
 
 const SM_MIN_CHANNELS: usize = 1;
 const SM_MAX_CHANNELS: usize = 131_072;
-const SM_MAX_TIME: f32 = 1.0e9;
+const SM_MAX_TIME: f64 = 1.0e9;
 const SM_NUM_RECORD_PARAMS: usize = 10;
 const SM_MIN_RECORD_CHANNELS: usize = 7;
 const SM_DNDO_VALUE_WIDTH: usize = 39;
 const SM_MAX_TITLE_LEN: usize = 128;
 
 #[inline]
-fn canonical_f32_bits(val: f32) -> u32 {
+fn canonical_f64_bits(val: f64) -> u64 {
     if val == 0.0 {
-        0.0_f32.to_bits()
+        0.0_f64.to_bits()
     } else {
         val.to_bits()
     }
@@ -50,14 +50,14 @@ fn is_record_marker(line: &str) -> bool {
 }
 
 /// Parses a `<livetime> <realtime> <nchannels>` timing line.
-fn parse_timing_line(line: &str, allow_commas: bool) -> Option<(f32, f32, usize)> {
+fn parse_timing_line(line: &str, allow_commas: bool) -> Option<(f64, f64, usize)> {
     let tokens = split(line, if allow_commas { " \t," } else { " \t" });
     if tokens.len() != 3 {
         return None;
     }
 
-    let lt = parse_float(&tokens[0])?;
-    let rt = parse_float(&tokens[1])?;
+    let lt = parse_double(&tokens[0])?;
+    let rt = parse_double(&tokens[1])?;
     let nc = parse_int(&tokens[2])?;
 
     if nc < 0 || (nc as usize) > SM_MAX_CHANNELS {
@@ -146,8 +146,8 @@ fn clean_line(value: &str, max_bytes: usize) -> String {
 }
 
 /// Formats `value` in fixed-point notation with at least `min_decimals` digits, expanding up to
-/// 12 decimals until it round-trips to the exact `f32`.
-fn print_fixed(mut value: f32, min_decimals: usize) -> String {
+/// 12 decimals until it round-trips to the exact `f64`.
+fn print_fixed(mut value: f64, min_decimals: usize) -> String {
     if !value.is_finite() {
         value = 0.0;
     }
@@ -155,8 +155,7 @@ fn print_fixed(mut value: f32, min_decimals: usize) -> String {
     for ndecimals in min_decimals..=12 {
         last = format!("{value:.ndecimals$}");
         if let Ok(parsed) = last.parse::<f64>()
-            && parsed.abs() <= f64::from(f32::MAX)
-            && (parsed as f32) == value
+            && (parsed as f32) == (value as f32)
         {
             return last;
         }
@@ -166,7 +165,7 @@ fn print_fixed(mut value: f32, min_decimals: usize) -> String {
 
 /// Formats `value` matching C `snprintf("%*.*E", min_width, precision, value)` (explicit exponent
 /// sign and at least 2 exponent digits, right-aligned to `min_width`).
-fn format_c_exp_upper(value: f32, precision: usize, min_width: usize) -> String {
+fn format_c_exp_upper(value: f64, precision: usize, min_width: usize) -> String {
     let raw = format!("{value:.precision$E}");
     let formatted = if let Some(epos) = raw.find('E') {
         let mant = &raw[..epos];
@@ -194,8 +193,8 @@ fn format_c_exp_upper(value: f32, precision: usize, min_width: usize) -> String 
 }
 
 /// Formats `value` in exponential notation (e.g. `"3.000E+03"`), using enough precision to read
-/// back the exact `f32`, right-aligned to `min_width`.
-fn print_exponential(mut value: f32, min_width: usize) -> String {
+/// back the exact `f64`, right-aligned to `min_width`.
+fn print_exponential(mut value: f64, min_width: usize) -> String {
     if !value.is_finite() {
         value = 0.0;
     }
@@ -203,8 +202,7 @@ fn print_exponential(mut value: f32, min_width: usize) -> String {
     for precision in 3..=8 {
         last = format_c_exp_upper(value, precision, min_width);
         if let Ok(parsed) = last.trim().parse::<f64>()
-            && parsed.abs() <= f64::from(f32::MAX)
-            && (parsed as f32) == value
+            && (parsed as f32) == (value as f32)
         {
             return last;
         }
@@ -213,7 +211,7 @@ fn print_exponential(mut value: f32, min_width: usize) -> String {
 }
 
 /// Formats a record parameter (`"0"` for zero/non-finite, otherwise exponential).
-fn print_param(value: f32) -> String {
+fn print_param(value: f64) -> String {
     if value == 0.0 || !value.is_finite() {
         "0".to_owned()
     } else {
@@ -222,27 +220,27 @@ fn print_param(value: f32) -> String {
 }
 
 /// Computes the 5 full-range-fraction energy calibration coefficients for `meas`.
-fn frf_coefficients(meas: &Measurement) -> [f32; 5] {
-    let mut answer = [0.0_f32; 5];
+fn frf_coefficients(meas: &Measurement) -> [f64; 5] {
+    let mut answer = [0.0_f64; 5];
     let cal = meas.energy_calibration();
     let nchannel = meas.num_gamma_channels();
     if !cal.valid() || nchannel < 2 {
         return answer;
     }
 
-    let coefs: Vec<f32> = match cal.cal_type() {
+    let coefs: Vec<f64> = match cal.cal_type() {
         EnergyCalType::FullRangeFraction => cal.coefficients().to_vec(),
         EnergyCalType::Polynomial => {
             polynomial_coef_to_fullrangefraction(cal.coefficients(), nchannel)
         }
         EnergyCalType::LowerChannelEdge => {
-            let points: Vec<(f32, f32)> = cal
+            let points: Vec<(f64, f64)> = cal
                 .channel_energies()
                 .map(|energies| {
                     energies
                         .iter()
                         .enumerate()
-                        .map(|(i, &e)| ((i as f64 / nchannel as f64) as f32, e))
+                        .map(|(i, &e)| ((i as f64 / nchannel as f64), e))
                         .collect()
                 })
                 .unwrap_or_default();
@@ -415,11 +413,11 @@ impl SpecFile {
         if is_format_c {
             let nchan_i = parse_int(&hdr_tokens[0])
                 .ok_or_else(|| SpecUtilsError::SpecFile("Not a Format-C ASC header".to_owned()))?;
-            let livetime = parse_float(&hdr_tokens[1])
+            let livetime = parse_double(&hdr_tokens[1])
                 .ok_or_else(|| SpecUtilsError::SpecFile("Not a Format-C ASC header".to_owned()))?;
-            let realtime = parse_float(&hdr_tokens[2])
+            let realtime = parse_double(&hdr_tokens[2])
                 .ok_or_else(|| SpecUtilsError::SpecFile("Not a Format-C ASC header".to_owned()))?;
-            let neutron = parse_float(&hdr_tokens[3])
+            let neutron = parse_double(&hdr_tokens[3])
                 .ok_or_else(|| SpecUtilsError::SpecFile("Not a Format-C ASC header".to_owned()))?;
 
             if nchan_i < SM_MIN_CHANNELS as i32 || nchan_i > SM_MAX_CHANNELS as i32 {
@@ -433,7 +431,7 @@ impl SpecFile {
             }
 
             let nchan = nchan_i as usize;
-            let mut channel_counts: Vec<f32> = Vec::with_capacity(nchan);
+            let mut channel_counts: Vec<f64> = Vec::with_capacity(nchan);
             let mut countssum = 0.0_f64;
 
             for raw_line in &lines[1..] {
@@ -442,14 +440,14 @@ impl SpecFile {
                     continue;
                 }
                 let mut vals = Vec::new();
-                if !split_to_floats(&val, &mut vals) {
+                if !split_to_doubles(&val, &mut vals) {
                     return Err(SpecUtilsError::SpecFile(
                         "Invalid channel value in Format-C ASC file".to_owned(),
                     ));
                 }
                 for f in vals {
                     channel_counts.push(f);
-                    countssum += f64::from(f);
+                    countssum += f;
                 }
                 if channel_counts.len() > nchan {
                     return Err(SpecUtilsError::SpecFile(
@@ -473,7 +471,7 @@ impl SpecFile {
             if neutron >= 0.0 {
                 meas.contained_neutron = true;
                 meas.neutron_counts.push(neutron);
-                meas.neutron_counts_sum = f64::from(neutron);
+                meas.neutron_counts_sum = neutron;
             }
 
             self.measurements.push(Arc::new(meas));
@@ -482,7 +480,7 @@ impl SpecFile {
         }
 
         // --- Formats A & B: "! Record #" delimited records ---
-        let mut ecal_coeffs: Vec<f32> = Vec::new();
+        let mut ecal_coeffs: Vec<f64> = Vec::new();
         let mut line_idx = 1usize;
         let file_nchan: usize;
 
@@ -498,7 +496,7 @@ impl SpecFile {
             file_nchan = hdr_nchan as usize;
 
             for tok in &hdr_tokens[2..] {
-                let c = parse_float(tok).ok_or_else(|| {
+                let c = parse_double(tok).ok_or_else(|| {
                     SpecUtilsError::SpecFile("Invalid ECAL coefficient".to_owned())
                 })?;
                 ecal_coeffs.push(c);
@@ -567,7 +565,7 @@ impl SpecFile {
             }
         }
 
-        let mut energy_cals: BTreeMap<(usize, Vec<u32>), Arc<EnergyCalibration>> = BTreeMap::new();
+        let mut energy_cals: BTreeMap<(usize, Vec<u64>), Arc<EnergyCalibration>> = BTreeMap::new();
         let mut measurements: Vec<Measurement> = Vec::new();
 
         while line_idx < lines.len() {
@@ -598,8 +596,8 @@ impl SpecFile {
             meas.title = title;
             meas.detector_name = det_name;
 
-            let mut livetime = 0.0_f32;
-            let mut realtime = 0.0_f32;
+            let mut livetime = 0.0_f64;
+            let mut realtime = 0.0_f64;
             let mut nchan = 0usize;
 
             let gadras_timing = if title_idx + 5 < lines.len()
@@ -703,7 +701,7 @@ impl SpecFile {
                 }
             }
 
-            let mut all_vals: Vec<f32> = Vec::with_capacity(nchan + 16);
+            let mut all_vals: Vec<f64> = Vec::with_capacity(nchan + 16);
             while line_idx < lines.len() {
                 if is_record_marker(&lines[line_idx]) {
                     break;
@@ -715,7 +713,7 @@ impl SpecFile {
                 }
 
                 let mut vals = Vec::new();
-                if !split_to_floats(&trimmed, &mut vals) {
+                if !split_to_doubles(&trimmed, &mut vals) {
                     return Err(SpecUtilsError::SpecFile(
                         "Invalid channel data in ASC record".to_owned(),
                     ));
@@ -751,7 +749,7 @@ impl SpecFile {
             } else {
                 all_vals.len() - nchan
             };
-            let mut channel_counts: Vec<f32> = all_vals[counts_start..counts_start + nchan]
+            let mut channel_counts: Vec<f64> = all_vals[counts_start..counts_start + nchan]
                 .iter()
                 .map(|&v| if v.is_finite() { v } else { 0.0 })
                 .collect();
@@ -763,7 +761,7 @@ impl SpecFile {
                 ));
             }
 
-            let mut record_ecal: Vec<f32> = Vec::new();
+            let mut record_ecal: Vec<f64> = Vec::new();
             if have_params {
                 let multiplier = all_vals[2];
                 if multiplier > 0.0 && multiplier != 1.0 && multiplier.is_finite() {
@@ -785,11 +783,11 @@ impl SpecFile {
                 if neutrons > 0.0 && neutrons.is_finite() {
                     meas.contained_neutron = true;
                     meas.neutron_counts = vec![neutrons];
-                    meas.neutron_counts_sum = f64::from(neutrons);
+                    meas.neutron_counts_sum = neutrons;
                 }
             }
 
-            let countssum: f64 = channel_counts.iter().map(|&v| f64::from(v)).sum();
+            let countssum: f64 = channel_counts.iter().copied().sum();
             meas.live_time = livetime;
             meas.real_time = realtime;
             meas.gamma_count_sum = countssum;
@@ -805,7 +803,7 @@ impl SpecFile {
                     continue;
                 }
 
-                let key_bits: Vec<u32> = coeffs.iter().map(|&c| canonical_f32_bits(c)).collect();
+                let key_bits: Vec<u64> = coeffs.iter().map(|&c| canonical_f64_bits(c)).collect();
                 let key = (nchan, key_bits);
 
                 if let Some(existing) = energy_cals.get(&key) {
@@ -925,13 +923,13 @@ impl SpecFile {
             ));
         }
 
-        let record_cals: Vec<[f32; 5]> = meass.iter().map(|m| frf_coefficients(m)).collect();
+        let record_cals: Vec<[f64; 5]> = meass.iter().map(|m| frf_coefficients(m)).collect();
 
-        let has_calibration = |coefs: &[f32; 5]| coefs[1..].iter().any(|&c| c != 0.0);
+        let has_calibration = |coefs: &[f64; 5]| coefs[1..].iter().any(|&c| c != 0.0);
         let header_cal = if record_cals.iter().all(has_calibration) {
             record_cals[0]
         } else {
-            [0.0_f32; 5]
+            [0.0_f64; 5]
         };
 
         write!(output, "{:>6} ECAL", max_nchannel as i32)?;
@@ -1023,7 +1021,7 @@ impl SpecFile {
         fn line_or_space(s: &str) -> &str {
             if s.is_empty() { " " } else { s }
         }
-        let valid_time = |t: f32| {
+        let valid_time = |t: f64| {
             if t.is_finite() && t > 0.0 {
                 t.min(SM_MAX_TIME)
             } else {
@@ -1070,9 +1068,9 @@ impl SpecFile {
 
             let ecal = &record_cals[index];
             let occupancy = match meas.occupied {
-                OccupancyStatus::Occupied => 1.0_f32,
-                OccupancyStatus::NotOccupied => -1.0_f32,
-                OccupancyStatus::Unknown => 0.0_f32,
+                OccupancyStatus::Occupied => 1.0_f64,
+                OccupancyStatus::NotOccupied => -1.0_f64,
+                OccupancyStatus::Unknown => 0.0_f64,
             };
             let mut neutron_sum = if meas.contained_neutron {
                 meas.neutron_counts_sum
@@ -1082,9 +1080,9 @@ impl SpecFile {
             if let Some(extra) = extra_neutrons.remove(&meas.sample_number) {
                 neutron_sum += extra;
             }
-            let neutrons = neutron_sum as f32;
+            let neutrons = neutron_sum;
 
-            let params: [f32; SM_NUM_RECORD_PARAMS] = [
+            let params: [f64; SM_NUM_RECORD_PARAMS] = [
                 0.0, 0.0, 0.0, ecal[0], ecal[1], ecal[2], ecal[3], ecal[4], occupancy, neutrons,
             ];
             for (i, &p) in params.iter().enumerate() {
@@ -1098,7 +1096,7 @@ impl SpecFile {
             let mut integral = true;
             let mut any_negative = false;
             for &y in counts.iter() {
-                integral = integral && y.is_finite() && y.abs() <= 1.0e8_f32 && y == y.round();
+                integral = integral && y.is_finite() && y.abs() <= 1.0e8_f64 && y == y.round();
                 any_negative = any_negative || y < 0.0;
             }
             let exponential_width = if any_negative { 11usize } else { 10usize };
@@ -1106,7 +1104,7 @@ impl SpecFile {
             let mut line_len = 0usize;
             for (i, &raw_y) in counts.iter().enumerate() {
                 let y = if raw_y.is_finite() {
-                    raw_y.clamp(-3.0e38_f32, 3.0e38_f32)
+                    raw_y.clamp(-3.0e38_f64, 3.0e38_f64)
                 } else {
                     0.0
                 };
@@ -1185,9 +1183,9 @@ mod tests {
         for sample in 1..=3_i32 {
             for (det, &det_name) in det_names.iter().enumerate() {
                 let non_integer = sample == 3 && det == 1;
-                let mut counts = vec![0.0_f32; 1024];
+                let mut counts = vec![0.0_f64; 1024];
                 for (i, slot) in counts.iter_mut().enumerate() {
-                    let mut v = ((7 * i + 13 * det + 101 * (sample as usize)) % 1000) as f32;
+                    let mut v = ((7 * i + 13 * det + 101 * (sample as usize)) % 1000) as f64;
                     if non_integer {
                         v = 0.123 * v - 1.5;
                     }
@@ -1197,12 +1195,12 @@ mod tests {
                 let mut m = Measurement::new();
                 m.set_gamma_counts(
                     Some(Arc::new(counts)),
-                    299.987 + sample as f32,
-                    300.0123 + sample as f32,
+                    299.987 + sample as f64,
+                    300.0123 + sample as f64,
                 );
                 m.set_neutron_counts(
-                    vec![(10 * (sample - 1) + det as i32) as f32],
-                    299.987 + sample as f32,
+                    vec![(10 * (sample - 1) + det as i32) as f64],
+                    299.987 + sample as f64,
                 );
                 m.set_energy_calibration(Arc::clone(if det == 0 { &poly_cal } else { &frf_cal }))?;
                 m.set_sample_number(sample);
@@ -1291,8 +1289,8 @@ mod tests {
             };
             assert_eq!(back_c.len(), orig_c.len());
             for (&oc, &bc) in orig_c.iter().zip(back_c.iter()) {
-                let diff = (f64::from(oc) - f64::from(bc)).abs();
-                assert!(diff / f64::from(oc).abs().max(1.0) < 2.5e-7);
+                let diff = (oc - bc).abs();
+                assert!(diff / oc.abs().max(1.0) < 2.5e-7);
             }
 
             let (Some(orig_e), Some(back_e)) = (orig.channel_energies(), back.channel_energies())
@@ -1303,7 +1301,7 @@ mod tests {
             };
             assert_eq!(orig_e.len(), back_e.len());
             for (&oe, &be) in orig_e.iter().zip(back_e.iter()) {
-                assert!((f64::from(oe) - f64::from(be)).abs() < 0.01);
+                assert!((oe - be).abs() < 0.01);
             }
         }
 
@@ -1430,7 +1428,7 @@ mod tests {
 
         for (i, (title, st)) in titles.iter().enumerate() {
             let mut m = Measurement::new();
-            m.set_gamma_counts(Some(Arc::new(vec![1.0_f32; 64])), 1.0, 1.0);
+            m.set_gamma_counts(Some(Arc::new(vec![1.0_f64; 64])), 1.0, 1.0);
             m.set_energy_calibration(Arc::clone(&cal))?;
             m.set_title(title.clone());
             m.set_source_type(*st);

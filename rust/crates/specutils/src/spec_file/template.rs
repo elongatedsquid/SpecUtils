@@ -34,11 +34,11 @@ fn f64_to_json(v: f64) -> JsonValue {
     JsonNumber::from_f64(v).map_or(JsonValue::Null, JsonValue::Number)
 }
 
-fn f32_to_json(v: f32) -> JsonValue {
-    f64_to_json(f64::from(v))
+fn f32_to_json(v: f64) -> JsonValue {
+    f64_to_json(v)
 }
 
-fn f32_slice_to_json(slice: &[f32]) -> JsonValue {
+fn f32_slice_to_json(slice: &[f64]) -> JsonValue {
     JsonValue::Array(slice.iter().map(|&v| f32_to_json(v)).collect())
 }
 
@@ -84,7 +84,7 @@ fn measurement_to_json(meas: &Measurement) -> JsonValue {
         );
     }
 
-    let gamma_counts: &[f32] = meas.gamma_counts().map_or(&[], |gc| gc.as_slice());
+    let gamma_counts: &[f64] = meas.gamma_counts().map_or(&[], |gc| gc.as_slice());
     j.insert("gamma_counts".to_owned(), f32_slice_to_json(gamma_counts));
     j.insert(
         "neutron_counts".to_owned(),
@@ -139,8 +139,8 @@ fn measurement_to_json(meas: &Measurement) -> JsonValue {
     j.insert("latitude".to_owned(), f64_to_json(meas.latitude()));
     j.insert("longitude".to_owned(), f64_to_json(meas.longitude()));
     j.insert("speed".to_owned(), f32_to_json(meas.speed()));
-    j.insert("dx".to_owned(), f64_to_json(0.1_f64 * f64::from(meas.dx())));
-    j.insert("dy".to_owned(), f64_to_json(0.1_f64 * f64::from(meas.dy())));
+    j.insert("dx".to_owned(), f64_to_json(0.1_f64 * meas.dx()));
+    j.insert("dy".to_owned(), f64_to_json(0.1_f64 * meas.dy()));
 
     JsonValue::Object(j)
 }
@@ -215,10 +215,6 @@ fn value_to_f64(val: &Value, context: &str) -> Result<f64, Error> {
     })
 }
 
-fn value_to_f32(val: &Value, context: &str) -> Result<f32, Error> {
-    value_to_f64(val, context).map(|f| f as f32)
-}
-
 fn value_to_i64(val: &Value, context: &str) -> Result<i64, Error> {
     if let Some(i) = val.as_i64() {
         return Ok(i);
@@ -247,7 +243,7 @@ fn value_to_bool(val: &Value, context: &str) -> Result<bool, Error> {
     }
 }
 
-fn value_to_f32_vec(val: &Value, context: &str) -> Result<Vec<f32>, Error> {
+fn value_to_f64_vec(val: &Value, context: &str) -> Result<Vec<f64>, Error> {
     let iter = val.try_iter().map_err(|_| {
         Error::new(
             ErrorKind::InvalidOperation,
@@ -256,15 +252,15 @@ fn value_to_f32_vec(val: &Value, context: &str) -> Result<Vec<f32>, Error> {
     })?;
     let mut out = Vec::new();
     for item in iter {
-        out.push(value_to_f32(&item, context)?);
+        out.push(value_to_f64(&item, context)?);
     }
     Ok(out)
 }
 
-fn f32_vec_to_value(vec: Vec<f32>) -> Value {
+fn f32_vec_to_value(vec: Vec<f64>) -> Value {
     Value::from(
         vec.into_iter()
-            .map(|v| Value::from(f64::from(v)))
+            .map(Value::from)
             .collect::<Vec<Value>>(),
     )
 }
@@ -273,7 +269,7 @@ fn f32_vec_to_value(vec: Vec<f32>) -> Value {
 // Pure-Rust C printf float formatter (safe replacement for snprintf)
 // ---------------------------------------------------------------------------
 
-fn format_printf_float(fmt_str: &str, value_f32: f32) -> String {
+fn format_printf_float(fmt_str: &str, value_f64: f64) -> String {
     let bytes = fmt_str.as_bytes();
     let len = bytes.len();
     let mut out = String::with_capacity(len + 16);
@@ -365,7 +361,7 @@ fn format_printf_float(fmt_str: &str, value_f32: f32) -> String {
             b'f' | b'F' | b'e' | b'E' | b'g' | b'G' => {
                 consumed = true;
                 let formatted = format_single_float(
-                    f64::from(value_f32),
+                    value_f64,
                     conv,
                     left_align,
                     plus,
@@ -380,7 +376,7 @@ fn format_printf_float(fmt_str: &str, value_f32: f32) -> String {
             b'd' | b'i' => {
                 consumed = true;
                 let formatted = format_single_int(
-                    value_f32 as i64,
+                    value_f64 as i64,
                     left_align,
                     plus,
                     space,
@@ -577,7 +573,7 @@ fn apply_padding(
 // ---------------------------------------------------------------------------
 
 fn cb_format(fmt: String, value: Value) -> Result<String, Error> {
-    let v = value_to_f32(&value, "format")?;
+    let v = value_to_f64(&value, "format")?;
     Ok(format_printf_float(&fmt, v))
 }
 
@@ -600,22 +596,22 @@ fn cb_format_time(fmt: String, value: Value) -> Result<String, Error> {
 }
 
 fn cb_pt_min_sec(value: Value, precision: Value) -> Result<String, Error> {
-    let value_in_seconds = value_to_f32(&value, "pt_min_sec")?;
+    let value_in_seconds = value_to_f64(&value, "pt_min_sec")?;
     let seconds_precision = value_to_i32(&precision, "pt_min_sec")?;
-    let minutes = (value_in_seconds / 60.0_f32) as i32;
-    let remaining_seconds = value_in_seconds - (60 * minutes) as f32;
+    let minutes = (value_in_seconds / 60.0_f64) as i32;
+    let remaining_seconds = value_in_seconds - (60 * minutes) as f64;
     let sec_fmt = format!("%0.{seconds_precision}f");
     let formatted_sec = format_printf_float(&sec_fmt, remaining_seconds);
     Ok(format!("PT{minutes}M{formatted_sec}S"))
 }
 
 fn cb_hr_min_sec(value: Value, precision: Value) -> Result<String, Error> {
-    let value_in_seconds = value_to_f32(&value, "hr_min_sec")?;
+    let value_in_seconds = value_to_f64(&value, "hr_min_sec")?;
     let seconds_precision = value_to_i32(&precision, "hr_min_sec")?;
-    let hours = (value_in_seconds / 3600.0_f32) as i32;
-    let mut remaining_seconds = value_in_seconds - (60 * 60 * hours) as f32;
-    let minutes = (remaining_seconds / 60.0_f32) as i32;
-    remaining_seconds -= (60 * minutes) as f32;
+    let hours = (value_in_seconds / 3600.0_f64) as i32;
+    let mut remaining_seconds = value_in_seconds - (60 * 60 * hours) as f64;
+    let minutes = (remaining_seconds / 60.0_f64) as i32;
+    remaining_seconds -= (60 * minutes) as f64;
     let width = seconds_precision + 3;
     let sec_fmt = format!("%0{width}.{seconds_precision}f");
     let formatted_sec = format_printf_float(&sec_fmt, remaining_seconds);
@@ -623,14 +619,14 @@ fn cb_hr_min_sec(value: Value, precision: Value) -> Result<String, Error> {
 }
 
 fn cb_compress_countedzeros(counts: Value) -> Result<Value, Error> {
-    let input = value_to_f32_vec(&counts, "compress_countedzeros")?;
+    let input = value_to_f64_vec(&counts, "compress_countedzeros")?;
     let compressed = compress_to_counted_zeros(&input);
     Ok(f32_vec_to_value(compressed))
 }
 
 fn cb_sum_arrays(a_val: Value, b_val: Value) -> Result<Value, Error> {
-    let a = value_to_f32_vec(&a_val, "sum_arrays")?;
-    let b = value_to_f32_vec(&b_val, "sum_arrays")?;
+    let a = value_to_f64_vec(&a_val, "sum_arrays")?;
+    let b = value_to_f64_vec(&b_val, "sum_arrays")?;
     if a.len() != b.len() {
         return Err(Error::new(
             ErrorKind::InvalidOperation,
@@ -641,43 +637,43 @@ fn cb_sum_arrays(a_val: Value, b_val: Value) -> Result<Value, Error> {
             ),
         ));
     }
-    let result: Vec<f32> = a.iter().zip(b.iter()).map(|(&x, &y)| x + y).collect();
+    let result: Vec<f64> = a.iter().zip(b.iter()).map(|(&x, &y)| x + y).collect();
     Ok(f32_vec_to_value(result))
 }
 
 fn cb_add(v1: Value, v2: Value) -> Result<f64, Error> {
-    let a = value_to_f32(&v1, "add")?;
-    let b = value_to_f32(&v2, "add")?;
-    Ok(f64::from(a + b))
+    let a = value_to_f64(&v1, "add")?;
+    let b = value_to_f64(&v2, "add")?;
+    Ok(a + b)
 }
 
 fn cb_subtract(v1: Value, v2: Value) -> Result<f64, Error> {
-    let a = value_to_f32(&v1, "subtract")?;
-    let b = value_to_f32(&v2, "subtract")?;
-    Ok(f64::from(a - b))
+    let a = value_to_f64(&v1, "subtract")?;
+    let b = value_to_f64(&v2, "subtract")?;
+    Ok(a - b)
 }
 
 fn cb_multiply(v1: Value, v2: Value) -> Result<f64, Error> {
-    let a = value_to_f32(&v1, "multiply")?;
-    let b = value_to_f32(&v2, "multiply")?;
-    Ok(f64::from(a * b))
+    let a = value_to_f64(&v1, "multiply")?;
+    let b = value_to_f64(&v2, "multiply")?;
+    Ok(a * b)
 }
 
 fn cb_divide(v1: Value, v2: Value) -> Result<f64, Error> {
-    let a = value_to_f32(&v1, "divide")?;
-    let b = value_to_f32(&v2, "divide")?;
-    Ok(f64::from(a / b))
+    let a = value_to_f64(&v1, "divide")?;
+    let b = value_to_f64(&v2, "divide")?;
+    Ok(a / b)
 }
 
 fn cb_sqrt(v1: Value) -> Result<f64, Error> {
-    let a = value_to_f32(&v1, "sqrt")?;
-    Ok(f64::from(a.sqrt()))
+    let a = value_to_f64(&v1, "sqrt")?;
+    Ok(a.sqrt())
 }
 
 fn cb_pow(v1: Value, v2: Value) -> Result<f64, Error> {
-    let a = value_to_f32(&v1, "pow")?;
-    let b = value_to_f32(&v2, "pow")?;
-    Ok(f64::from(a.powf(b)))
+    let a = value_to_f64(&v1, "pow")?;
+    let b = value_to_f64(&v2, "pow")?;
+    Ok(a.powf(b))
 }
 
 fn cb_modulus(v1: Value, v2: Value) -> Result<i32, Error> {
@@ -718,7 +714,7 @@ fn cb_decrement(v1: Value) -> Result<i32, Error> {
 }
 
 fn cb_truncate(v1: Value) -> Result<i32, Error> {
-    let a = value_to_f32(&v1, "truncate")?;
+    let a = value_to_f64(&v1, "truncate")?;
     Ok(a as i32)
 }
 
@@ -840,18 +836,18 @@ fn cb_sum_counts_in_window(
     lld_val: Value,
     uld_val: Value,
 ) -> Result<f64, Error> {
-    let counts = value_to_f32_vec(&counts_val, "sum_counts_in_window")?;
-    let lld = value_to_f32(&lld_val, "sum_counts_in_window")?;
-    let uld = value_to_f32(&uld_val, "sum_counts_in_window")?;
+    let counts = value_to_f64_vec(&counts_val, "sum_counts_in_window")?;
+    let lld = value_to_f64(&lld_val, "sum_counts_in_window")?;
+    let uld = value_to_f64(&uld_val, "sum_counts_in_window")?;
 
-    let mut sum: f32 = 0.0;
-    let mut chn_last: f32 = 0.0;
+    let mut sum: f64 = 0.0;
+    let mut chn_last: f64 = 0.0;
 
     for (i, &chn) in counts.iter().enumerate() {
-        let chn_nbr = (i + 1) as f32;
+        let chn_nbr = (i + 1) as f64;
         if chn_nbr >= lld && chn_nbr < uld {
-            let mut lld_extra: f32 = 0.0;
-            let mut uld_minus: f32 = 0.0;
+            let mut lld_extra: f64 = 0.0;
+            let mut uld_minus: f64 = 0.0;
 
             let lld_interp = chn_nbr - lld;
             let uld_interp = uld - chn_nbr;
@@ -868,7 +864,7 @@ fn cb_sum_counts_in_window(
         }
     }
 
-    Ok(f64::from(sum))
+    Ok(sum)
 }
 
 fn cb_init_queue(size_val: Value) -> Result<Value, Error> {
@@ -893,9 +889,9 @@ fn cb_push_queue(arr_val: Value, new_val: Value) -> Result<Value, Error> {
             "push_queue: cannot push into an empty queue",
         ));
     }
-    let val = value_to_f32(&new_val, "push_queue")?;
+    let val = value_to_f64(&new_val, "push_queue")?;
     items.remove(0);
-    items.push(Value::from(f64::from(val)));
+    items.push(Value::from(val));
     Ok(Value::from(items))
 }
 
@@ -910,7 +906,7 @@ fn cb_sum_queue(arr_val: Value) -> Result<f64, Error> {
     for elem in iter {
         sum += value_to_f64(&elem, "sum_queue")?;
     }
-    Ok(f64::from(sum as f32))
+    Ok(sum)
 }
 
 fn cb_template_error(message: String) -> String {
@@ -1685,7 +1681,7 @@ mod tests {
         let mut ts_sf = SpecFile::new();
         for s in 1..=4 {
             let mut m = Measurement::new();
-            m.set_gamma_counts(Some(Arc::new(vec![s as f32])), 1.0, 1.0);
+            m.set_gamma_counts(Some(Arc::new(vec![s as f64])), 1.0, 1.0);
             m.set_detector_name("D1");
             m.set_sample_number(s);
             m.set_source_type(SourceType::Foreground);

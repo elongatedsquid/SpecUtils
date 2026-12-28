@@ -79,7 +79,7 @@ impl SpecFile {
                 let threebyte = u32::from(data[i])
                     | (u32::from(data[i + 1]) << 8)
                     | (u32::from(data[i + 2]) << 16);
-                channel_counts.push(threebyte as f32);
+                channel_counts.push(threebyte as f64);
                 countssum += f64::from(threebyte);
                 i += 3;
             }
@@ -89,8 +89,8 @@ impl SpecFile {
             }
 
             let mut meas = Measurement::new();
-            meas.real_time = realtime as f32;
-            meas.live_time = livetime as f32;
+            meas.real_time = realtime as f64;
+            meas.live_time = livetime as f64;
             meas.gamma_count_sum = countssum;
             meas.gamma_counts = Some(Arc::new(channel_counts));
 

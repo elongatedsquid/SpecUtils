@@ -41,9 +41,9 @@ fn bench_specutils(c: &mut Criterion) {
         });
     });
 
-    let orig_e: Vec<f32> = (0..=16384).map(|i| i as f32 * 0.185).collect();
-    let orig_c: Vec<f32> = (0..16384).map(|i| ((i * 37) % 1000) as f32).collect();
-    let new_e: Vec<f32> = (0..=16384).map(|i| 0.05 + i as f32 * 0.184).collect();
+    let orig_e: Vec<f64> = (0..=16384).map(|i| i as f64 * 0.185).collect();
+    let orig_c: Vec<f64> = (0..16384).map(|i| ((i * 37) % 1000) as f64).collect();
+    let new_e: Vec<f64> = (0..=16384).map(|i| 0.05 + i as f64 * 0.184).collect();
     c.bench_function("rebin_by_lower_edge_16k", |b| {
         b.iter(|| {
             let res =

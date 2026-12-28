@@ -14,7 +14,7 @@ use crate::spec_file::SpecFile;
 use crate::spec_file::enums::cleanup_flags;
 use crate::spec_file::measurement::Measurement;
 use crate::string_algo::{
-    iequals_ascii, istarts_with, parse_double, parse_float, parse_int, to_lower_ascii_copy, trim,
+    iequals_ascii, istarts_with, parse_double, parse_int, to_lower_ascii_copy, trim,
     trim_copy,
 };
 
@@ -29,13 +29,13 @@ struct MpaAdcInfo {
     active: bool,
     caluse: bool,
     range: i32,
-    realtime: f32,
-    livetime: f32,
+    realtime: f64,
+    livetime: f64,
     totalsum: f64,
-    caloff: f32,
-    calfact: f32,
-    calfact2: f32,
-    calfact3: f32,
+    caloff: f64,
+    calfact: f64,
+    calfact2: f64,
+    calfact3: f64,
     calunit: String,
     cmline0: String,
     cmline1: String,
@@ -66,7 +66,7 @@ impl Default for MpaAdcInfo {
 /// A single `[DATA<index>,<N> ]` channel-count block.
 struct MpaDataBlock {
     index: i32,
-    counts: Vec<f32>,
+    counts: Vec<f64>,
     sum: f64,
 }
 
@@ -222,13 +222,13 @@ impl SpecFile {
                             return Err(());
                         }
 
-                        let val = parse_float(&dline).ok_or(())?;
+                        let val = parse_double(&dline).ok_or(())?;
                         if val.is_nan() || val.is_infinite() || val < 0.0 {
                             return Err(());
                         }
 
                         counts.push(val);
-                        sum += f64::from(val);
+                        sum += val;
                     }
 
                     total_channels += nchannel_usize;
@@ -289,10 +289,10 @@ impl SpecFile {
                         adc.range = parse_int(&value).unwrap_or(0);
                     }
                     "realtime" => {
-                        adc.realtime = parse_float(&value).unwrap_or(0.0);
+                        adc.realtime = parse_double(&value).unwrap_or(0.0);
                     }
                     "livetime" => {
-                        adc.livetime = parse_float(&value).unwrap_or(0.0);
+                        adc.livetime = parse_double(&value).unwrap_or(0.0);
                     }
                     "totalsum" => {
                         if let Some(ts) = parse_double(&value) {
@@ -300,16 +300,16 @@ impl SpecFile {
                         }
                     }
                     "caloff" => {
-                        adc.caloff = parse_float(&value).unwrap_or(0.0);
+                        adc.caloff = parse_double(&value).unwrap_or(0.0);
                     }
                     "calfact" => {
-                        adc.calfact = parse_float(&value).unwrap_or(0.0);
+                        adc.calfact = parse_double(&value).unwrap_or(0.0);
                     }
                     "calfact2" => {
-                        adc.calfact2 = parse_float(&value).unwrap_or(0.0);
+                        adc.calfact2 = parse_double(&value).unwrap_or(0.0);
                     }
                     "calfact3" => {
-                        adc.calfact3 = parse_float(&value).unwrap_or(0.0);
+                        adc.calfact3 = parse_double(&value).unwrap_or(0.0);
                     }
                     "calunit" => {
                         adc.calunit = value;
@@ -521,7 +521,7 @@ mod tests {
         assert!((m0.live_time() - 99.25).abs() < 1e-4);
         assert!((m0.gamma_count_sum() - 136.0).abs() < 1e-6);
         assert!(!is_special(m0.start_time()));
-        assert_eq!(m0.calibration_coeffs(), &[0.5_f32, 0.4_f32]);
+        assert_eq!(m0.calibration_coeffs(), &[0.5_f64, 0.4_f64]);
         assert!(m0.parse_warnings().is_empty());
 
         let Ok(m1) = sf.measurement_at_index(1) else {

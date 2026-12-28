@@ -175,10 +175,12 @@ impl SpecFile {
 
             // File accepted: build the measurement.
             let mut meas = Measurement::new();
-            meas.live_time = (live_ms as f32) / 1000.0;
-            meas.real_time = (real_ms as f32) / 1000.0;
+            meas.live_time = f64::from(live_ms) / 1000.0;
+            meas.real_time = f64::from(real_ms) / 1000.0;
             meas.start_time = start_time;
-            meas.gamma_counts = Some(Arc::new(channel_data));
+            meas.gamma_counts = Some(Arc::new(
+                channel_data.into_iter().map(f64::from).collect(),
+            ));
             meas.gamma_count_sum = gamma_sum;
 
             // Reads a fixed-length, possibly NUL-terminated Windows-1251 text field as trimmed UTF-8.
@@ -192,7 +194,7 @@ impl SpecFile {
 
             // Energy calibration coefficients (a0..a3), stored as ASCII strings.
             {
-                let mut coefs = vec![0.0_f32; 4];
+                let mut coefs = vec![0.0_f64; 4];
                 let mut any_text = false;
                 let mut parse_ok = true;
                 for (i, coef_slot) in coefs.iter_mut().enumerate() {
@@ -204,7 +206,7 @@ impl SpecFile {
                     if let Some(val) = parse_float(&coef)
                         && val.is_finite()
                     {
-                        *coef_slot = val;
+                        *coef_slot = f64::from(val);
                     } else {
                         parse_ok = false;
                     }
@@ -412,7 +414,10 @@ mod tests {
             to_extended_iso_string(m.start_time()),
             "2023-03-16T14:25:36"
         );
-        assert_eq!(m.calibration_coeffs(), &[-1.5_f32, 2.5, 0.001]);
+        assert_eq!(m.calibration_coeffs().len(), 3);
+        assert!((m.calibration_coeffs()[0] - (-1.5)).abs() < 1e-6);
+        assert!((m.calibration_coeffs()[1] - 2.5).abs() < 1e-6);
+        assert!((m.calibration_coeffs()[2] - 0.001).abs() < 1e-6);
         assert_eq!(m.remarks().len(), 15);
         assert_eq!(m.remarks()[13], "Тест");
         assert_eq!(m.remarks()[14], "Line two comment");

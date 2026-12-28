@@ -13,7 +13,7 @@ use crate::spec_file::SpecFile;
 use crate::spec_file::analysis::{MultimediaData, MultimediaEncodingType};
 use crate::spec_file::enums::{DetectorType, derived_data_properties};
 use crate::spec_file::measurement::Measurement;
-use crate::string_algo::{icontains, parse_float, parse_int, starts_with};
+use crate::string_algo::{icontains, parse_double, parse_int, starts_with};
 use crate::xml_dom::{XmlElem, XmlNode};
 
 pub(crate) const S_PARSER_WARN_PREFIX: &str = "Parser Warning: ";
@@ -63,9 +63,9 @@ pub(crate) fn children_twins_nso<'a, N: XmlElem<'a>>(
         .filter(move |c| target.is_some_and(|t| c.name() == t))
 }
 
-/// Parses a node's text value into an `f32`, setting `val = 0.0` on failure
+/// Parses a node's text value into an `f64`, setting `val = 0.0` on failure
 /// (matching C++ `xml_value_to_flt`).
-pub(crate) fn xml_value_to_flt<'a, N: XmlElem<'a>>(node: Option<N>, val: &mut f32) -> bool {
+pub(crate) fn xml_value_to_flt<'a, N: XmlElem<'a>>(node: Option<N>, val: &mut f64) -> bool {
     *val = 0.0;
     let Some(n) = node else {
         return false;
@@ -74,7 +74,7 @@ pub(crate) fn xml_value_to_flt<'a, N: XmlElem<'a>>(node: Option<N>, val: &mut f3
     if s.is_empty() {
         return false;
     }
-    if let Some(v) = parse_float(s) {
+    if let Some(v) = parse_double(s) {
         *val = v;
         true
     } else {
@@ -373,8 +373,8 @@ pub(crate) fn parse_istream_f64(s: &str) -> Option<(f64, &str)> {
 #[derive(Debug, Clone)]
 pub(crate) struct MeasurementCalibInfo {
     pub equation_type: EnergyCalType,
-    pub coefficients: Vec<f32>,
-    pub deviation_pairs: Vec<(f32, f32)>,
+    pub coefficients: Vec<f64>,
+    pub deviation_pairs: Vec<(f64, f64)>,
     pub energy_cals: BTreeMap<usize, Arc<EnergyCalibration>>,
     pub energy_cal_error: String,
     pub calib_id: String,
@@ -436,8 +436,8 @@ impl MeasurementCalibInfo {
             return self.coefficients.len() < rhs.coefficients.len();
         }
         for (&leftcoef, &rightcoef) in self.coefficients.iter().zip(rhs.coefficients.iter()) {
-            let maxcoef = f64::from(leftcoef.abs().max(rightcoef.abs()));
-            if f64::from((leftcoef - rightcoef).abs()) > (1.0e-5 * maxcoef) {
+            let maxcoef = leftcoef.abs().max(rightcoef.abs());
+            if (leftcoef - rightcoef).abs() > (1.0e-5 * maxcoef) {
                 return leftcoef < rightcoef;
             }
         }
@@ -446,7 +446,7 @@ impl MeasurementCalibInfo {
         }
         for (&lv, &rv) in self.deviation_pairs.iter().zip(rhs.deviation_pairs.iter()) {
             let maxenergy = lv.0.abs().max(rv.0.abs());
-            let epsilon = 1.0e-5_f32;
+            let epsilon = 1.0e-5_f64;
             if (lv.0 - rv.0).abs() > (epsilon * maxenergy) {
                 return lv.0 < rv.0;
             }

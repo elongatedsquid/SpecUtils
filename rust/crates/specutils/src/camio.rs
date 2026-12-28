@@ -2934,7 +2934,7 @@ impl Camio {
         self.num_channels = channel_counts.len() as u32;
         self.spec_data.resize(channel_counts.len() * 4, 0);
         for (i, &cnt) in channel_counts.iter().enumerate() {
-            write_cam_longword(&mut self.spec_data, i * 4, float_to_u32(cnt))?;
+            write_cam_longword(&mut self.spec_data, i * 4, float_to_u32(f64::from(cnt)))?;
         }
         write_cam_longword(&mut self.acqp_common, 0x89, self.num_channels)?;
         self.spec_block = true;

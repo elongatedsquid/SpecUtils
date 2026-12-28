@@ -23,7 +23,7 @@ use crate::spec_file::enums::{DetectorType, SourceType, cleanup_flags};
 use crate::spec_file::measurement::Measurement;
 use crate::string_algo::{
     convert_from_utf16_to_utf8, icontains, iends_with, ireplace_all, is_c_space, istarts_with,
-    parse_double, parse_float, parse_int, split, split_to_floats, starts_with, to_upper_ascii,
+    parse_double, parse_int, split, split_to_doubles, starts_with, to_upper_ascii,
     trim, trim_copy,
 };
 
@@ -53,8 +53,8 @@ fn read_up_to<R: Read>(reader: &mut R, buf: &mut [u8]) -> std::io::Result<usize>
     Ok(total)
 }
 
-/// Parses one `f32` from `s` matching C++ `std::stringstream >> float` semantics.
-fn parse_sstream_f32(s: &str) -> Option<(f32, &str)> {
+/// Parses one `f64` from `s` matching C++ `std::stringstream >> float` semantics.
+fn parse_sstream_f64(s: &str) -> Option<(f64, &str)> {
     let bytes = s.as_bytes();
     let mut start = 0usize;
     while start < bytes.len() && is_c_space(bytes[start]) {
@@ -107,20 +107,20 @@ fn parse_sstream_f32(s: &str) -> Option<(f32, &str)> {
     }
 
     let token = &s[start..i];
-    let val: f32 = token.parse().ok()?;
+    let val: f64 = token.parse().ok()?;
     if val.is_infinite() || (val == 0.0 && has_nonzero) {
         return None;
     }
     Some((val, &s[i..]))
 }
 
-fn parse_two_sstream_floats(line: &str) -> Option<(f32, f32)> {
-    let (first, rest) = parse_sstream_f32(line)?;
-    let (second, _) = parse_sstream_f32(rest)?;
+fn parse_two_sstream_floats(line: &str) -> Option<(f64, f64)> {
+    let (first, rest) = parse_sstream_f64(line)?;
+    let (second, _) = parse_sstream_f64(rest)?;
     Some((first, second))
 }
 
-fn write_spe_float<W: Write>(output: &mut W, val: f32) -> std::io::Result<()> {
+fn write_spe_float<W: Write>(output: &mut W, val: f64) -> std::io::Result<()> {
     if val.is_nan() {
         output.write_all(b"nan")
     } else if val.is_infinite() {
@@ -131,7 +131,7 @@ fn write_spe_float<W: Write>(output: &mut W, val: f32) -> std::io::Result<()> {
         }
     } else if val == 0.0 {
         output.write_all(b"0")
-    } else if val.abs() >= 1.0e12_f32 || val.abs() < 1.0e-5_f32 {
+    } else if val.abs() >= 1.0e12_f64 || val.abs() < 1.0e-5_f64 {
         write!(output, "{val:e}")
     } else {
         write!(output, "{val}")
@@ -239,9 +239,9 @@ struct RecordState {
     meas: Measurement,
     location: Option<LocationState>,
     neutrons_were_cps: bool,
-    cal_coeffs: Vec<f32>,
-    bin_to_energy: Vec<(i32, f32)>,
-    deviation_pairs: Vec<(f32, f32)>,
+    cal_coeffs: Vec<f64>,
+    bin_to_energy: Vec<(i32, f64)>,
+    deviation_pairs: Vec<(f64, f64)>,
 }
 
 impl RecordState {
@@ -260,7 +260,7 @@ impl RecordState {
         let nchannel = self.meas.num_gamma_channels();
 
         if nchannel > 1 {
-            while self.cal_coeffs.last() == Some(&0.0_f32) {
+            while self.cal_coeffs.last() == Some(&0.0_f64) {
                 self.cal_coeffs.pop();
             }
 
@@ -341,8 +341,8 @@ impl RecordState {
         }
 
         if self.neutrons_were_cps {
-            if self.meas.real_time > 0.0_f32 {
-                self.meas.neutron_counts_sum *= f64::from(self.meas.real_time);
+            if self.meas.real_time > 0.0_f64 {
+                self.meas.neutron_counts_sum *= self.meas.real_time;
                 for count in &mut self.meas.neutron_counts {
                     *count *= self.meas.real_time;
                 }
@@ -575,7 +575,7 @@ impl SpecFile {
 
             if starts_with(&line, "$DATA:") {
                 let mut sum = 0.0_f64;
-                let mut channel_data: Vec<f32> = Vec::new();
+                let mut channel_data: Vec<f64> = Vec::new();
 
                 if !is_ncf {
                     if !reader
@@ -630,7 +630,7 @@ impl SpecFile {
                     }
 
                     let mut linevalues = Vec::new();
-                    let ok = split_to_floats(&line, &mut linevalues);
+                    let ok = split_to_doubles(&line, &mut linevalues);
 
                     if !ok {
                         num_cd_error += 1;
@@ -659,7 +659,7 @@ impl SpecFile {
                     num_cd_error_current = 0;
 
                     for &v in &linevalues {
-                        sum += f64::from(v);
+                        sum += v;
                     }
                     channel_data.extend_from_slice(&linevalues);
                 }
@@ -675,9 +675,9 @@ impl SpecFile {
                 }
                 let fields = split(&line, " \t,");
                 if fields.len() == 2 {
-                    rec.meas.live_time = parse_float(&fields[0]).unwrap_or(0.0);
-                    rec.meas.real_time = parse_float(&fields[1]).unwrap_or(0.0);
-                    if rec.meas.real_time <= f32::EPSILON {
+                    rec.meas.live_time = parse_double(&fields[0]).unwrap_or(0.0);
+                    rec.meas.real_time = parse_double(&fields[1]).unwrap_or(0.0);
+                    if rec.meas.real_time <= f64::EPSILON {
                         rec.meas.real_time = rec.meas.live_time;
                     }
                 } else {
@@ -776,7 +776,7 @@ impl SpecFile {
                         return Err(());
                     }
                     trim(&mut line);
-                    if !split_to_floats(&line, &mut rec.cal_coeffs) {
+                    if !split_to_doubles(&line, &mut rec.cal_coeffs) {
                         rec.cal_coeffs.clear();
                     }
                 } else {
@@ -809,7 +809,7 @@ impl SpecFile {
                             trim(&mut line);
                         }
 
-                        let success = split_to_floats(&line, &mut rec.cal_coeffs);
+                        let success = split_to_doubles(&line, &mut rec.cal_coeffs);
                         if !success {
                             rec.cal_coeffs.clear();
                         }
@@ -817,7 +817,7 @@ impl SpecFile {
                         let all_zeros = rec
                             .cal_coeffs
                             .iter()
-                            .all(|&c| f64::from(c.abs()) < 1.0e-8_f64);
+                            .all(|&c| c.abs() < 1.0e-8_f64);
 
                         if !all_zeros && rec.cal_coeffs.len() != (npar as usize) {
                             self.parse_warnings.push(format!(
@@ -829,22 +829,22 @@ impl SpecFile {
                 }
             } else if is_ncf && starts_with(&line, "$GAIN:") {
                 if rec.cal_coeffs.len() < 2 {
-                    rec.cal_coeffs.resize(2, 0.0_f32);
+                    rec.cal_coeffs.resize(2, 0.0_f64);
                 }
                 let valuestr = remove_label(&line);
-                rec.cal_coeffs[1] = parse_float(&valuestr).ok_or(())?;
+                rec.cal_coeffs[1] = parse_double(&valuestr).ok_or(())?;
             } else if is_ncf && starts_with(&line, "$ZERO:") {
                 if rec.cal_coeffs.is_empty() {
-                    rec.cal_coeffs.resize(1, 0.0_f32);
+                    rec.cal_coeffs.resize(1, 0.0_f64);
                 }
                 let valuestr = remove_label(&line);
-                rec.cal_coeffs[0] = parse_float(&valuestr).ok_or(())?;
+                rec.cal_coeffs[0] = parse_double(&valuestr).ok_or(())?;
             } else if is_ncf && starts_with(&line, "$OPTQUAD:") {
                 if rec.cal_coeffs.len() < 3 {
-                    rec.cal_coeffs.resize(3, 0.0_f32);
+                    rec.cal_coeffs.resize(3, 0.0_f64);
                 }
                 let valuestr = remove_label(&line);
-                rec.cal_coeffs[2] = parse_float(&valuestr).ok_or(())?;
+                rec.cal_coeffs[2] = parse_double(&valuestr).ok_or(())?;
             } else if starts_with(&line, "$SPEC_CAL:") {
                 if !reader
                     .next_line_str(&mut line, MAX_LINE_LEN)
@@ -860,15 +860,15 @@ impl SpecFile {
                 }
 
                 let mut parts = Vec::new();
-                if split_to_floats(&line, &mut parts) && parts.len() >= 2 {
+                if split_to_doubles(&line, &mut parts) && parts.len() >= 2 {
                     rec.cal_coeffs = parts;
                 }
             } else if is_ncf && starts_with(&line, "$RLTIME:") {
                 let valuestr = remove_label(&line);
-                rec.meas.real_time = parse_float(&valuestr).ok_or(())?;
+                rec.meas.real_time = parse_double(&valuestr).ok_or(())?;
             } else if is_ncf && starts_with(&line, "$LIVTIM:") {
                 let valuestr = remove_label(&line);
-                rec.meas.live_time = parse_float(&valuestr).ok_or(())?;
+                rec.meas.live_time = parse_double(&valuestr).ok_or(())?;
             } else if is_ncf && starts_with(&line, "$STARTDATE:") {
                 let valuestr = remove_label(&line);
                 rec.meas.start_time =
@@ -886,7 +886,7 @@ impl SpecFile {
             } else if is_ncf && starts_with(&line, "$MCA:") {
                 self.instrument_id = remove_label(&line);
             } else if starts_with(&line, "$GPS:") {
-                let mut speed = f32::NAN;
+                let mut speed = f64::NAN;
                 let mut longitude = f64::NAN;
                 let mut latitude = f64::NAN;
 
@@ -910,7 +910,7 @@ impl SpecFile {
                     } else if starts_with(&line, "Lat=") {
                         latitude = parse_double(&valuestr).unwrap_or(f64::NAN);
                     } else if starts_with(&line, "Speed=") {
-                        speed = parse_float(&valuestr).unwrap_or(f32::NAN);
+                        speed = parse_double(&valuestr).unwrap_or(f64::NAN);
                     } else if !line.is_empty() {
                         self.remarks.push(line.clone());
                     }
@@ -945,9 +945,9 @@ impl SpecFile {
                     return Err(());
                 }
                 trim(&mut line);
-                if let Some(val) = parse_float(&line) {
+                if let Some(val) = parse_double(&line) {
                     rec.meas.neutron_counts.push(val);
-                    rec.meas.neutron_counts_sum += f64::from(val);
+                    rec.meas.neutron_counts_sum += val;
                     rec.meas.contained_neutron = true;
                 } else {
                     self.parse_warnings
@@ -970,10 +970,10 @@ impl SpecFile {
                     return Err(());
                 }
                 trim(&mut line);
-                if let Some(val) = parse_float(&line) {
+                if let Some(val) = parse_double(&line) {
                     rec.neutrons_were_cps = true;
                     rec.meas.neutron_counts.push(val);
-                    rec.meas.neutron_counts_sum += f64::from(val);
+                    rec.meas.neutron_counts_sum += val;
                     rec.meas.contained_neutron = true;
                 } else {
                     self.parse_warnings
@@ -1016,9 +1016,9 @@ impl SpecFile {
                     }
                     if !line.is_empty() {
                         let mut parts = Vec::new();
-                        split_to_floats(&line, &mut parts);
+                        split_to_doubles(&line, &mut parts);
                         if parts.len() > 7 {
-                            let to_int = |val: f32| float_to_i32(val.trunc());
+                            let to_int = |val: f64| float_to_i32(val.trunc());
                             let roinum = to_int(parts[0]);
                             let startbin = to_int(parts[1]);
                             let endbin = to_int(parts[2]);
@@ -1056,12 +1056,12 @@ impl SpecFile {
                         }
                         if !line.is_empty() {
                             let mut parts = Vec::new();
-                            split_to_floats(&line, &mut parts);
+                            split_to_doubles(&line, &mut parts);
                             if parts.len() == 2 {
                                 let bin = float_to_i32(parts[0]);
                                 let energy = parts[1];
                                 if (0..131_072).contains(&bin)
-                                    && (0.0_f32..3_000_000.0_f32).contains(&energy)
+                                    && (0.0_f64..3_000_000.0_f64).contains(&energy)
                                 {
                                     rec.bin_to_energy.push((bin, energy));
                                 }
@@ -1284,7 +1284,7 @@ impl SpecFile {
                 trim(&mut line);
                 skip_getline = starts_with(&line, "$");
 
-                if let Some(dose_rate) = parse_float(&line) {
+                if let Some(dose_rate) = parse_double(&line) {
                     rec.meas.dose_rate = dose_rate;
                 } else {
                     self.parse_warnings
@@ -1331,7 +1331,7 @@ impl SpecFile {
                     }
                 }
             } else if starts_with(&line, "$IDENTIFY_PARAMETER:") {
-                let mut calibcoefs: Vec<f32> = Vec::new();
+                let mut calibcoefs: Vec<f64> = Vec::new();
                 while !skip_getline
                     && reader
                         .next_line_str(&mut line, MAX_LINE_LEN)
@@ -1359,19 +1359,19 @@ impl SpecFile {
 
                         if slope {
                             if calibcoefs.len() < 2 {
-                                calibcoefs.resize(2, 0.0_f32);
+                                calibcoefs.resize(2, 0.0_f64);
                             }
-                            calibcoefs[1] = parse_float(&line).ok_or(())?;
+                            calibcoefs[1] = parse_double(&line).ok_or(())?;
                         } else if offset {
                             if calibcoefs.is_empty() {
-                                calibcoefs.resize(1, 0.0_f32);
+                                calibcoefs.resize(1, 0.0_f64);
                             }
-                            calibcoefs[0] = parse_float(&line).ok_or(())?;
+                            calibcoefs[0] = parse_double(&line).ok_or(())?;
                         } else if quad {
                             if calibcoefs.len() < 3 {
-                                calibcoefs.resize(3, 0.0_f32);
+                                calibcoefs.resize(3, 0.0_f64);
                             }
-                            calibcoefs[2] = parse_float(&line).ok_or(())?;
+                            calibcoefs[2] = parse_double(&line).ok_or(())?;
                         }
                     }
                 }
@@ -1396,7 +1396,7 @@ impl SpecFile {
                     continue;
                 }
 
-                let mut pairs: Vec<(f32, f32)> = Vec::new();
+                let mut pairs: Vec<(f64, f64)> = Vec::new();
                 while reader
                     .next_line_str(&mut line, MAX_LINE_LEN)
                     .map_err(|_| ())?
@@ -1475,7 +1475,7 @@ impl SpecFile {
                     continue;
                 }
 
-                let Some(neutron_live_time) = parse_float(&line) else {
+                let Some(neutron_live_time) = parse_double(&line) else {
                     self.parse_warnings
                         .push(format!("Failed to parse '{line}' as neutron live time"));
                     burn_through_section(&mut reader, &mut line, &mut skip_getline)?;
@@ -1494,7 +1494,7 @@ impl SpecFile {
                     continue;
                 }
 
-                let Some(neutron_counts) = parse_float(&line) else {
+                let Some(neutron_counts) = parse_double(&line) else {
                     self.parse_warnings
                         .push(format!("Failed to parse '{line}' as neutron counts"));
                     burn_through_section(&mut reader, &mut line, &mut skip_getline)?;
@@ -1537,43 +1537,43 @@ impl SpecFile {
                     ));
                 }
 
-                if neutron_live_time <= 0.0_f32 || neutron_counts < 0.0_f32 {
+                if neutron_live_time <= 0.0_f64 || neutron_counts < 0.0_f64 {
                     self.parse_warnings.push(format!(
                         "Negative neutron live time or counts value: {neutron_live_time:.6} seconds, {neutron_counts:.6} counts."
                     ));
                 } else {
-                    if rec.meas.real_time > 0.0_f32
-                        && (neutron_live_time - rec.meas.real_time).abs() > 5.0_f32
+                    if rec.meas.real_time > 0.0_f64
+                        && (neutron_live_time - rec.meas.real_time).abs() > 5.0_f64
                     {
                         self.parse_warnings.push(format!(
                             "Neutron live-time is different from gamma real-time ({neutron_live_time:.6} vs {:.6}).",
                             rec.meas.real_time
                         ));
                     }
-                    rec.meas.neutron_counts_sum += f64::from(neutron_counts);
+                    rec.meas.neutron_counts_sum += neutron_counts;
                     rec.meas.neutron_counts.push(neutron_counts);
-                    if rec.meas.neutron_live_time != 0.0_f32 {
+                    if rec.meas.neutron_live_time != 0.0_f64 {
                         self.parse_warnings.push(
                             "Multiple $FLIR_NEUTRON_SWMM sections in a record; summing their live times."
                                 .to_owned(),
                         );
                     }
-                    rec.meas.neutron_live_time = rec.meas.neutron_live_time.max(0.0_f32);
+                    rec.meas.neutron_live_time = rec.meas.neutron_live_time.max(0.0_f64);
                     rec.meas.neutron_live_time += neutron_live_time;
                 }
 
                 burn_through_section(&mut reader, &mut line, &mut skip_getline)?;
             } else if starts_with(&line, "$KROMEK_INFO:") {
                 if is_special(rec.meas.start_time)
-                    || rec.meas.real_time <= f32::EPSILON
-                    || rec.meas.real_time > 1.0e9_f32
+                    || rec.meas.real_time <= f64::EPSILON
+                    || rec.meas.real_time > 1.0e9_f64
                     || rec.meas.real_time.is_infinite()
                     || rec.meas.real_time.is_nan()
                 {
                     self.parse_warnings
                         .push("Not correcting Kromek time to be start of measurement".to_owned());
                 } else {
-                    let ms = (1000.0_f64 * f64::from(rec.meas.real_time)).round() as i64;
+                    let ms = (1000.0_f64 * rec.meas.real_time).round() as i64;
                     rec.meas.start_time =
                         TimePoint::from_micros(rec.meas.start_time.as_micros() - ms * 1000);
                 }
@@ -1719,7 +1719,7 @@ impl SpecFile {
                 )?;
             }
 
-            if summed.real_time > 0.0_f32 && summed.live_time > 0.0_f32 {
+            if summed.real_time > 0.0_f64 && summed.live_time > 0.0_f64 {
                 write!(
                     output,
                     "$MEAS_TIM:\r\n{:.5} {:.5}\r\n",
@@ -1729,7 +1729,7 @@ impl SpecFile {
 
             write!(output, "$DATA:\r\n0 {}\r\n", counts.len() - 1)?;
             for &count in counts.iter() {
-                if count.floor() == count && count.abs() < 9.0e18_f32 {
+                if count.floor() == count && count.abs() < 9.0e18_f64 {
                     write!(output, "{}\r\n", count as i64)?;
                 } else {
                     write_spe_float(output, count)?;

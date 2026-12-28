@@ -17,7 +17,7 @@ use crate::spec_file::SpecFile;
 use crate::spec_file::analysis::{DetectorAnalysis, DetectorAnalysisResult};
 use crate::spec_file::enums::{DetectorType, cleanup_flags};
 use crate::spec_file::measurement::Measurement;
-use crate::string_algo::{iequals_ascii, parse_float, split_to_floats_bytes};
+use crate::string_algo::{iequals_ascii, parse_double, split_to_doubles_bytes};
 use crate::xml_dom::XmlNode;
 use crate::{Result, SpecUtilsError};
 
@@ -191,7 +191,7 @@ impl SpecFile {
             .ok_or_else(|| SpecUtilsError::SpecFile("No Spectrum Node".to_owned()))?;
 
         let mut channel_counts = Vec::new();
-        let valid_channel = split_to_floats_bytes(
+        let valid_channel = split_to_doubles_bytes(
             spectrum.value.as_bytes(),
             &mut channel_counts,
             SM_MAX_CHANNELS + 1,
@@ -203,7 +203,7 @@ impl SpecFile {
         }
 
         let mut meas = Measurement::new();
-        let gamma_sum: f64 = channel_counts.iter().map(|&c| f64::from(c)).sum();
+        let gamma_sum: f64 = channel_counts.iter().copied().sum();
         meas.gamma_counts = Some(Arc::new(channel_counts));
         meas.gamma_count_sum = gamma_sum;
 
@@ -262,7 +262,7 @@ impl SpecFile {
             && !dr.value.is_empty()
         {
             match dose_units_usv_per_h(dr.value.as_bytes()) {
-                Ok(doseunit) => match parse_float(&dr.value) {
+                Ok(doseunit) => match parse_double(&dr.value) {
                     Some(dose_rate) => {
                         meas.dose_rate = dose_rate * doseunit;
                     }
@@ -284,12 +284,12 @@ impl SpecFile {
             && !ncr.value.is_empty()
         {
             let neutron_count_str = &ncr.value;
-            meas.neutron_counts = vec![0.0_f32];
+            meas.neutron_counts = vec![0.0_f64];
 
-            if let Some(mut neutrons) = parse_float(neutron_count_str) {
-                if meas.real_time > 0.0_f32 {
+            if let Some(mut neutrons) = parse_double(neutron_count_str) {
+                if meas.real_time > 0.0_f64 {
                     neutrons *= meas.real_time;
-                } else if meas.live_time > 0.0_f32 {
+                } else if meas.live_time > 0.0_f64 {
                     neutrons *= meas.live_time;
                 } else {
                     meas.remarks.push(format!(
@@ -297,7 +297,7 @@ impl SpecFile {
                     ));
                 }
 
-                meas.neutron_counts_sum = f64::from(neutrons);
+                meas.neutron_counts_sum = neutrons;
                 meas.neutron_counts[0] = neutrons;
                 meas.contained_neutron = true;
             } else {

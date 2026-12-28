@@ -18,7 +18,7 @@ use crate::spec_file::SpecFile;
 use crate::spec_file::enums::{OccupancyStatus, SourceType, cleanup_flags};
 use crate::spec_file::measurement::Measurement;
 use crate::string_algo::{
-    istarts_with, parse_float, split, split_to_floats, split_to_floats_bytes, trim_copy,
+    istarts_with, parse_double, split, split_to_doubles, split_to_doubles_bytes, trim_copy,
 };
 use crate::xml_dom::{XmlNode, unescape_xml};
 
@@ -163,7 +163,7 @@ fn parse_xml_sloppy_doc(mut data: &[u8]) -> std::result::Result<XmlNode, ()> {
 }
 
 fn set_polynomial_cal(
-    coefs: &[f32],
+    coefs: &[f64],
     fore_meas: &mut Measurement,
     back_meas: &mut Option<Measurement>,
 ) -> bool {
@@ -295,18 +295,18 @@ impl SpecFile {
 
         let mut fore_meas = Measurement::new();
         let mut fore_channels = Vec::with_capacity(1024);
-        let _ = split_to_floats(&channels_node.value, &mut fore_channels);
+        let _ = split_to_doubles(&channels_node.value, &mut fore_channels);
         if fore_channels.len() < 64 {
             return Err(());
         }
 
         let real_time = channels_node
             .first_attr("realtime")
-            .and_then(parse_float)
+            .and_then(parse_double)
             .unwrap_or(0.0);
         let live_time = channels_node
             .first_attr("livetime")
-            .and_then(parse_float)
+            .and_then(parse_double)
             .unwrap_or(0.0);
         fore_meas.set_gamma_counts(
             Some(Arc::new(fore_channels)),
@@ -325,20 +325,20 @@ impl SpecFile {
             .and_then(|n| n.first_node("sample"))
             .and_then(|n| n.first_node("counts"));
         if let Some(nc) = neutron_counts
-            && let Some(total_neutrons) = nc.first_attr("total").and_then(parse_float)
+            && let Some(total_neutrons) = nc.first_attr("total").and_then(parse_double)
         {
             fore_meas.neutron_counts.push(total_neutrons);
-            fore_meas.neutron_counts_sum = f64::from(total_neutrons);
+            fore_meas.neutron_counts_sum = total_neutrons;
             fore_meas.contained_neutron = true;
 
-            if let Some(n_rt) = nc.first_attr("realtime").and_then(parse_float) {
+            if let Some(n_rt) = nc.first_attr("realtime").and_then(parse_double) {
                 fore_meas.remarks.push(format!(
                     "Neutron real time: {:.6}s",
-                    f64::from(n_rt) / 1000.0
+                    n_rt / 1000.0
                 ));
             }
-            if let Some(n_lt) = nc.first_attr("livetime").and_then(parse_float) {
-                fore_meas.neutron_live_time = (f64::from(n_lt) / 1000.0) as f32;
+            if let Some(n_lt) = nc.first_attr("livetime").and_then(parse_double) {
+                fore_meas.neutron_live_time = n_lt / 1000.0;
             }
         }
 
@@ -350,15 +350,15 @@ impl SpecFile {
             && !bg_channels_node.value.is_empty()
         {
             let mut back_channels = Vec::new();
-            let _ = split_to_floats(&bg_channels_node.value, &mut back_channels);
+            let _ = split_to_doubles(&bg_channels_node.value, &mut back_channels);
             if back_channels.len() >= 64 {
                 let bg_rt = bg_channels_node
                     .first_attr("realtime")
-                    .and_then(parse_float)
+                    .and_then(parse_double)
                     .unwrap_or(0.0);
                 let bg_lt = bg_channels_node
                     .first_attr("livetime")
-                    .and_then(parse_float)
+                    .and_then(parse_double)
                     .unwrap_or(0.0);
                 let mut bm = Measurement::new();
                 bm.set_gamma_counts(
@@ -391,7 +391,7 @@ impl SpecFile {
             && cs + 14 < ce
         {
             let mut coefs = Vec::new();
-            let _ = split_to_floats_bytes(&filedata[cs + 14..ce], &mut coefs, 0);
+            let _ = split_to_doubles_bytes(&filedata[cs + 14..ce], &mut coefs, 0);
             if coefs.len() > 1 && coefs.len() < 10 {
                 have_energy_cal = set_polynomial_cal(&coefs, &mut fore_meas, &mut back_meas);
             }
@@ -411,7 +411,7 @@ impl SpecFile {
 
             let mut vals = Vec::new();
             let valstr = &remark[11..];
-            if !split_to_floats(valstr, &mut vals) || !vals.len().is_multiple_of(5) {
+            if !split_to_doubles(valstr, &mut vals) || !vals.len().is_multiple_of(5) {
                 break;
             }
 
@@ -599,7 +599,7 @@ mod tests {
         let mut sf = SpecFile::new();
         assert!(sf.load_from_aram(&mut Cursor::new(content.as_bytes())));
         if let Ok(m) = sf.measurement_at_index(0) {
-            assert_eq!(m.calibration_coeffs(), &[1.5_f32, 3.25_f32]);
+            assert_eq!(m.calibration_coeffs(), &[1.5_f64, 3.25_f64]);
         }
     }
 }

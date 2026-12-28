@@ -185,9 +185,9 @@ pub struct D3SpectrumChartOptions {
     pub compact_legend: bool,
 
     /// Zoomed X-axis minimum energy.
-    pub x_min: f32,
+    pub x_min: f64,
     /// Zoomed X-axis maximum energy.
-    pub x_max: f32,
+    pub x_max: f64,
 
     /// Map from reference nuclide name to its JSON representation.
     pub reference_lines_json: BTreeMap<String, String>,
@@ -417,7 +417,7 @@ fn js_string_literal(text: &str) -> String {
 }
 
 /// Formats a floating-point value matching C++ `std::ostream` `%.*g` formatting with `sig_figs`
-/// significant digits (default stream precision 6, or `f32::DIGITS + 1 = 7` for energies).
+/// significant digits (default stream precision 6, or `f64::DIGITS + 1 = 7` for energies).
 fn format_g(val: f64, sig_figs: usize) -> String {
     if val.is_nan() {
         return "nan".to_owned();
@@ -493,7 +493,7 @@ fn write_energy_axis_json<W: Write>(ostr: &mut W, meas: &Measurement) -> io::Res
     ) && meas.deviation_pairs().is_empty()
         && !frf_low_e_term
     {
-        let calcoefs: Vec<f32> = if caltype == EnergyCalType::FullRangeFraction {
+        let calcoefs: Vec<f64> = if caltype == EnergyCalType::FullRangeFraction {
             fullrangefraction_coef_to_polynomial(orig_coefs, meas.num_gamma_channels())
         } else {
             orig_coefs.to_vec()
@@ -504,7 +504,7 @@ fn write_energy_axis_json<W: Write>(ostr: &mut W, meas: &Measurement) -> io::Res
             if i > 0 {
                 ostr.write_all(b",")?;
             }
-            let s = format_g(f64::from(c), FLOAT_ENERGY_PRECISION);
+            let s = format_g(c, FLOAT_ENERGY_PRECISION);
             ostr.write_all(s.as_bytes())?;
         }
         ostr.write_all(b"],")?;
@@ -517,7 +517,7 @@ fn write_energy_axis_json<W: Write>(ostr: &mut W, meas: &Measurement) -> io::Res
                 if i > 0 {
                     ostr.write_all(b",")?;
                 }
-                let s = format_g(f64::from(e), FLOAT_ENERGY_PRECISION);
+                let s = format_g(e, FLOAT_ENERGY_PRECISION);
                 ostr.write_all(s.as_bytes())?;
             }
         }
@@ -540,11 +540,11 @@ fn write_y_and_scale_json<W: Write>(
                 ostr.write_all(b",")?;
             }
             let clean = if v.is_nan() || v.is_infinite() {
-                0.0_f32
+                0.0_f64
             } else {
                 v
             };
-            let s = format_g(f64::from(clean), DEFAULT_STREAM_PRECISION);
+            let s = format_g(clean, DEFAULT_STREAM_PRECISION);
             ostr.write_all(s.as_bytes())?;
         }
     }
@@ -635,7 +635,7 @@ fn write_spectrum_data_js_inner<W: Write>(
     write!(
         ostr,
         "\n\t\t\t\"liveTime\":{},",
-        format_g(f64::from(lt), DEFAULT_STREAM_PRECISION)
+        format_g(lt, DEFAULT_STREAM_PRECISION)
     )?;
 
     let mut rt = meas.real_time();
@@ -645,7 +645,7 @@ fn write_spectrum_data_js_inner<W: Write>(
     write!(
         ostr,
         "\n\t\t\t\"realTime\":{},",
-        format_g(f64::from(rt), DEFAULT_STREAM_PRECISION)
+        format_g(rt, DEFAULT_STREAM_PRECISION)
     )?;
 
     ostr.write_all(b"\n\t\t\t\"neutrons\":")?;
@@ -662,7 +662,7 @@ fn write_spectrum_data_js_inner<W: Write>(
             ostr,
             "{},\n\t\t\t\"neutronLiveTime\":{},",
             format_g(ns, DEFAULT_STREAM_PRECISION),
-            format_g(f64::from(nlt), DEFAULT_STREAM_PRECISION)
+            format_g(nlt, DEFAULT_STREAM_PRECISION)
         )?;
     } else {
         ostr.write_all(b"null,")?;
@@ -918,14 +918,14 @@ fn write_set_options_for_chart_inner<W: Write>(
 ) -> io::Result<()> {
     let graph = format!("spec_chart_{div_name}");
 
-    if f64::from(options.x_min - options.x_max).abs() < f64::EPSILON
+    if (options.x_min - options.x_max).abs() < f64::EPSILON
         && options.x_max > options.x_min
     {
         write!(
             ostr,
             "{graph}.setXRange({},{});{ENDLINE}",
-            format_g(f64::from(options.x_min), DEFAULT_STREAM_PRECISION),
-            format_g(f64::from(options.x_max), DEFAULT_STREAM_PRECISION),
+            format_g(options.x_min, DEFAULT_STREAM_PRECISION),
+            format_g(options.x_max, DEFAULT_STREAM_PRECISION),
         )?;
     }
 
@@ -1396,7 +1396,7 @@ mod tests {
     use crate::energy_calibration::EnergyCalibration;
     use std::sync::Arc;
 
-    fn make_poly_measurement(title: &str, counts: Vec<f32>) -> Measurement {
+    fn make_poly_measurement(title: &str, counts: Vec<f64>) -> Measurement {
         let mut meas = Measurement::new();
         meas.set_title(title);
         let n = counts.len();
@@ -1442,7 +1442,7 @@ mod tests {
     #[test]
     fn test_write_spectrum_data_js_polynomial_and_neutrons() {
         let mut meas =
-            make_poly_measurement("  Test <Spec>  ", vec![1.0, 2.5, f32::NAN, f32::INFINITY]);
+            make_poly_measurement("  Test <Spec>  ", vec![1.0, 2.5, f64::NAN, f64::INFINITY]);
         meas.set_neutron_counts(vec![10.0, 20.0], 300.0);
 
         let mut opts = D3SpectrumOptions::new();

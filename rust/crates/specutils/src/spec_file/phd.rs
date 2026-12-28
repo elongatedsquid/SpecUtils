@@ -14,14 +14,14 @@ use crate::parse_utils::SafeLineReader;
 use crate::spec_file::SpecFile;
 use crate::spec_file::enums::cleanup_flags;
 use crate::spec_file::measurement::Measurement;
-use crate::string_algo::{iequals_ascii, is_c_space, istarts_with, split, split_to_floats, trim};
+use crate::string_algo::{iequals_ascii, is_c_space, istarts_with, split, split_to_doubles, trim};
 
 const MAX_PHD_LINE_LEN: usize = 1024 * 1024;
 const MAX_PHD_LINES: usize = 32 * 1024;
 const MAX_G_ENERGY_LINE_LEN: usize = 64 * 1024;
 
-/// Parses one `f32` from `s` matching C++ `std::stringstream >> float` semantics.
-fn parse_sstream_f32(s: &str) -> Option<f32> {
+/// Parses one `f64` from `s` matching C++ `std::stringstream >> float` semantics.
+fn parse_sstream_f64(s: &str) -> Option<f64> {
     let bytes = s.as_bytes();
     let mut start = 0usize;
     while start < bytes.len() && is_c_space(bytes[start]) {
@@ -73,7 +73,7 @@ fn parse_sstream_f32(s: &str) -> Option<f32> {
         }
     }
 
-    let val: f32 = s[start..i].parse().ok()?;
+    let val: f64 = s[start..i].parse().ok()?;
     if val.is_infinite() || (val == 0.0 && has_nonzero) {
         return None;
     }
@@ -126,7 +126,7 @@ impl SpecFile {
         // The #g_Energy calibration points (channel, energy); applied after the whole file is read
         // because #g_Spectrum may appear before or after #g_Energy.
         let mut have_g_energy = false;
-        let mut channel_energy_pairs: Vec<(f32, f32)> = Vec::new();
+        let mut channel_energy_pairs: Vec<(f64, f64)> = Vec::new();
 
         let mut reader = SafeLineReader::new(BufReader::new(input));
         let mut line = String::new();
@@ -186,10 +186,10 @@ impl SpecFile {
                     continue;
                 }
 
-                if let Some(rt) = parse_sstream_f32(&fields[2]) {
+                if let Some(rt) = parse_sstream_f64(&fields[2]) {
                     meas.real_time = rt;
                 }
-                if let Some(lt) = parse_sstream_f32(&fields[3]) {
+                if let Some(lt) = parse_sstream_f64(&fields[3]) {
                     meas.live_time = lt;
                 }
                 meas.start_time = time_from_string(
@@ -215,7 +215,7 @@ impl SpecFile {
                 trim(&mut line);
 
                 let mut fields = Vec::new();
-                split_to_floats(&line, &mut fields);
+                split_to_doubles(&line, &mut fields);
 
                 if fields.is_empty()
                     || fields[0] < 32.0
@@ -235,7 +235,7 @@ impl SpecFile {
                     return Err(());
                 }
 
-                let mut counts = vec![0.0_f32; nchannel];
+                let mut counts = vec![0.0_f64; nchannel];
                 let mut last_channel: usize = 0;
 
                 while reader
@@ -252,7 +252,7 @@ impl SpecFile {
                         break;
                     }
 
-                    split_to_floats(&line, &mut fields);
+                    split_to_doubles(&line, &mut fields);
                     if fields.is_empty() {
                         continue;
                     }
@@ -269,7 +269,7 @@ impl SpecFile {
                         return Err(());
                     }
 
-                    if fields[0] > (nchannel + 1) as f32 {
+                    if fields[0] > (nchannel + 1) as f64 {
                         return Err(());
                     }
 
@@ -292,13 +292,13 @@ impl SpecFile {
                     }
                 }
 
-                meas.gamma_count_sum = counts.iter().map(|&cc| f64::from(cc)).sum();
+                meas.gamma_count_sum = counts.iter().copied().sum();
                 meas.gamma_counts = Some(Arc::new(counts));
 
                 if upper_energy > 0.0 && nchannel > 0 {
                     let mut newcal = EnergyCalibration::new();
                     if newcal
-                        .set_full_range_fraction(nchannel, &[0.0_f32, upper_energy], &[])
+                        .set_full_range_fraction(nchannel, &[0.0_f64, upper_energy], &[])
                         .is_ok()
                     {
                         meas.energy_calibration = Arc::new(newcal);
@@ -331,7 +331,7 @@ impl SpecFile {
                     }
 
                     let mut fields = Vec::new();
-                    let split_success = split_to_floats(&line, &mut fields);
+                    let split_success = split_to_doubles(&line, &mut fields);
                     if !split_success || fields.len() < 2 {
                         continue;
                     }

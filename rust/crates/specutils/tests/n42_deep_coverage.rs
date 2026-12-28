@@ -622,7 +622,7 @@ fn analysis_radseeker_units_and_roundtrip() {
     direct_ana.results.push(r1);
 
     let mut r2 = DetectorAnalysisResult::new();
-    r2.dose_rate = f32::INFINITY; // hits format_sci_1_8_upper INF branch
+    r2.dose_rate = f64::INFINITY; // hits format_sci_1_8_upper INF branch
     r2.real_time = 0.0;
     r2.distance = 0.0;
     direct_ana.results.push(r2);
@@ -1202,7 +1202,7 @@ fn encode_2012_and_2006_all_variants_and_helpers() {
     m2.set_gamma_counts(Some(Arc::new(vec![10.0; 16])), 4.0, 5.0);
     let mut cal_lce = EnergyCalibration::new();
     cal_lce
-        .set_lower_channel_energy(16, (0..16).map(|i| (i * 100) as f32).collect())
+        .set_lower_channel_energy(16, (0..16).map(|i| (i * 100) as f64).collect())
         .unwrap();
     m2.set_energy_calibration(Arc::new(cal_lce)).unwrap();
     sf_cals.add_measurement(m2, false).unwrap();
@@ -1216,9 +1216,9 @@ fn encode_2012_and_2006_all_variants_and_helpers() {
             1.0e-6,
             1.0e9,
             0.0,
-            f32::INFINITY,
-            f32::NEG_INFINITY,
-            f32::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NAN,
             1.0,
             2.0,
             3.0,

@@ -963,6 +963,138 @@ pub fn split_to_floats_delim(
     pos >= len
 }
 
+/// Parses ASCII `f64` values separated by spaces, tabs, returns, newlines, vertical tabs, form
+/// feeds, or commas. Returns `true` if the entire slice (or `max_results` values if non-zero)
+/// parsed.
+pub fn split_to_doubles_bytes(bytes: &[u8], results: &mut Vec<f64>, max_results: usize) -> bool {
+    results.clear();
+    let mut guess = (bytes.len() / 2).clamp(1, 32768);
+    if max_results != 0 && guess > max_results {
+        guess = max_results;
+    }
+    results.reserve(guess);
+
+    let len = bytes.len();
+    let mut pos = 0usize;
+    while pos < len && skip_before_number(bytes, pos) {
+        pos += 1;
+    }
+
+    while pos < len {
+        let Some((val, consumed)) = parse_from_chars_f64(&bytes[pos..]) else {
+            return false;
+        };
+        results.push(val);
+        if max_results != 0 && results.len() >= max_results {
+            return true;
+        }
+        pos += consumed;
+        if pos < len && bytes[pos] == b' ' {
+            pos += 1;
+            if pos < len && bytes[pos].is_ascii_digit() {
+                continue;
+            }
+        }
+        while pos < len && skip_before_number(bytes, pos) {
+            pos += 1;
+        }
+    }
+
+    true
+}
+
+/// Convenience wrapper for [`split_to_doubles_bytes`].
+pub fn split_to_doubles(input: &str, results: &mut Vec<f64>) -> bool {
+    split_to_doubles_bytes(input.as_bytes(), results, 0)
+}
+
+/// Parses ASCII `f64` values separated by custom `delims`, optionally applying the Cambio
+/// zero-compress fix (`"0.0"` -> `f64::MIN_POSITIVE` while bare `"0"` stays `0.0`).
+pub fn split_to_doubles_delim(
+    input: &str,
+    contents: &mut Vec<f64>,
+    delims: &str,
+    cambio_zero_compress_fix: bool,
+    max_results: usize,
+) -> bool {
+    contents.clear();
+    let bytes = input.as_bytes();
+    let dbytes = delims.as_bytes();
+    if bytes.is_empty() {
+        return false;
+    }
+
+    let mut is_delim = [false; 256];
+    let mut delims_overlap_float = false;
+    for &b in dbytes {
+        is_delim[usize::from(b)] = true;
+        if b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+' | b'(' | b')') {
+            delims_overlap_float = true;
+        }
+    }
+
+    let mut guess = (bytes.len() / 2).clamp(1, 32768);
+    if max_results != 0 && guess > max_results {
+        guess = max_results;
+    }
+    contents.reserve(guess);
+
+    let len = bytes.len();
+    let mut pos = 0usize;
+    while pos < len {
+        while pos < len && is_delim[usize::from(bytes[pos])] {
+            pos += 1;
+        }
+        if pos >= len {
+            return true;
+        }
+
+        let mut start_pos = pos;
+        if bytes[start_pos] == b'+' {
+            start_pos += 1;
+            if start_pos >= len || !bytes[start_pos].is_ascii_digit() {
+                return false;
+            }
+        }
+
+        let (mut value, consumed, has_next_non_delim) = if !delims_overlap_float {
+            let b0 = bytes[start_pos].wrapping_sub(b'0');
+            if b0 <= 9 && (start_pos + 1 == len || is_delim[usize::from(bytes[start_pos + 1])]) {
+                (f64::from(b0), 1usize, false)
+            } else {
+                let Some((val, c)) = parse_from_chars_f64(&bytes[start_pos..]) else {
+                    return false;
+                };
+                let next_non_delim =
+                    (start_pos + 1) < len && !is_delim[usize::from(bytes[start_pos + 1])];
+                (val, c, next_non_delim)
+            }
+        } else {
+            let mut end = start_pos;
+            while end < len && !is_delim[usize::from(bytes[end])] {
+                end += 1;
+            }
+            let Some((val, c)) = parse_from_chars_f64(&bytes[start_pos..end]) else {
+                return false;
+            };
+            let next_non_delim = (start_pos + 1) < end;
+            (val, c, next_non_delim)
+        };
+        pos = start_pos + consumed;
+
+        if cambio_zero_compress_fix && value == 0.0 && has_next_non_delim {
+            value = f64::MIN_POSITIVE;
+        }
+
+        contents.push(value);
+        if max_results != 0 && contents.len() >= max_results {
+            return true;
+        }
+    }
+
+    pos >= len
+}
+
 /// Parses ASCII `i32` values separated by whitespace or commas.
 // Ported from: src/StringAlgo.cpp:split_to_ints
 pub fn split_to_ints_bytes(bytes: &[u8], results: &mut Vec<i32>) -> bool {

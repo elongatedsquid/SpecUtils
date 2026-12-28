@@ -5,7 +5,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
 
 use crate::string_algo::{
-    icontains, ireplace_all, is_c_space, parse_float, parse_int, to_upper_ascii, trim,
+    icontains, ireplace_all, is_c_space, parse_double, parse_int, to_upper_ascii, trim,
 };
 use crate::{Result, SpecUtilsError};
 
@@ -14,7 +14,7 @@ use crate::{Result, SpecUtilsError};
 ///
 /// A value of `0` (1970-01-01T00:00:00Z), `i64::MIN`, or `i64::MAX` is considered "special"
 /// (unset/invalid) by [`TimePoint::is_special`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, serde::Serialize, serde::Deserialize)]
 pub struct TimePoint(pub i64);
 
 impl TimePoint {
@@ -1180,13 +1180,13 @@ pub fn time_from_string(mut time_string: String, endian: DateParseEndianType) ->
 
 /// Parses ISO-8601-like duration strings (`"PT16M44S"`, `"13H82M49.33S"`) into seconds.
 // Ported from: src/DateTime.cpp:time_duration_string_to_seconds
-pub fn time_duration_string_to_seconds(duration: &str) -> f32 {
+pub fn time_duration_string_to_seconds(duration: &str) -> f64 {
     time_duration_bytes_to_seconds(duration.as_bytes())
 }
 
 /// Byte-slice variant of [`time_duration_string_to_seconds`].
-pub fn time_duration_bytes_to_seconds(bytes: &[u8]) -> f32 {
-    let mut total = 0.0_f32;
+pub fn time_duration_bytes_to_seconds(bytes: &[u8]) -> f64 {
+    let mut total = 0.0_f64;
     let mut i = 0usize;
     while i < bytes.len() {
         while i < bytes.len() && !bytes[i].is_ascii_digit() {
@@ -1206,13 +1206,13 @@ pub fn time_duration_bytes_to_seconds(bytes: &[u8]) -> f32 {
             b's'
         };
         let unit = match unitchar {
-            b's' | b'S' => 1.0_f32,
-            b'm' | b'M' => 60.0_f32,
-            b'h' | b'H' => 3600.0_f32,
-            _ => 1.0_f32,
+            b's' | b'S' => 1.0_f64,
+            b'm' | b'M' => 60.0_f64,
+            b'h' | b'H' => 3600.0_f64,
+            _ => 1.0_f64,
         };
         if let Ok(num_str) = std::str::from_utf8(&bytes[num_start..num_end])
-            && let Some(num_val) = parse_float(num_str)
+            && let Some(num_val) = parse_double(num_str)
         {
             total += num_val * unit;
         } else {

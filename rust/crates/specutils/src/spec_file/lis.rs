@@ -309,8 +309,8 @@ impl SpecFile {
             };
 
             let mut meas = Measurement::new();
-            meas.live_time = livetime;
-            meas.real_time = realtime;
+            meas.live_time = f64::from(livetime);
+            meas.real_time = f64::from(realtime);
             meas.contained_neutron = false;
             meas.sample_number = 1;
             meas.occupied = OccupancyStatus::Unknown;
@@ -324,7 +324,11 @@ impl SpecFile {
 
             if energy_cal_valid != 0 && (gain != 0.0_f32 || quadratic != 0.0_f32) {
                 let mut cal = EnergyCalibration::new();
-                match cal.set_polynomial(histogram.len(), &[offset, gain, quadratic], &[]) {
+                match cal.set_polynomial(
+                    histogram.len(),
+                    &[f64::from(offset), f64::from(gain), f64::from(quadratic)],
+                    &[],
+                ) {
                     Ok(()) => meas.energy_calibration = Arc::new(cal),
                     Err(_) => meas.parse_warnings.push(format!(
                         "Energy calibration given in file of polynomial {{{offset:.6}, {gain:.6}, {quadratic:.6}}}, was invalid."
@@ -336,7 +340,7 @@ impl SpecFile {
                 meas.start_time = datetime_ole_to_posix(olestartdate);
             }
 
-            meas.gamma_counts = Some(Arc::new(histogram));
+            meas.gamma_counts = Some(Arc::new(histogram.into_iter().map(f64::from).collect()));
             meas.title = txtdescription.clone();
 
             self.instrument_type = "Spectroscopic Personal Radiation Detector".to_owned();
@@ -435,7 +439,10 @@ mod tests {
             to_extended_iso_string(m.start_time()),
             "2020-01-01T12:00:00"
         );
-        assert_eq!(m.calibration_coeffs(), &[-2.5_f32, 3.0, 0.0001]);
+        assert_eq!(m.calibration_coeffs().len(), 3);
+        assert!((m.calibration_coeffs()[0] - (-2.5)).abs() < 1e-6);
+        assert!((m.calibration_coeffs()[1] - 3.0).abs() < 1e-6);
+        assert!((m.calibration_coeffs()[2] - 0.0001).abs() < 1e-7);
 
         // Style 4 (digiBASE-E)
         let mut buf4 = make_lis_header(4, 43831.5, 0.0, 0.0);

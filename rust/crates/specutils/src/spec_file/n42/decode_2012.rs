@@ -25,7 +25,7 @@ use crate::spec_file::n42::helpers::{
 };
 use crate::string_algo::{
     contains, icontains, iends_with, iequals_ascii, ireplace_all, istarts_with, parse_int,
-    split_to_floats_bytes, starts_with, trim, trim_copy,
+    split_to_doubles_bytes, starts_with, trim, trim_copy,
 };
 use crate::xml_dom::{XmlElem, XmlNode};
 use crate::{Result, SpecUtilsError};
@@ -370,7 +370,7 @@ fn decode_2012_n42_rad_measurement_node<'a, N: XmlElem<'a>>(
     let mut inst_or_item_location: Option<Arc<LocationState>> = None;
     let mut det_location: BTreeMap<String, Arc<LocationState>> = BTreeMap::new();
 
-    let mut real_time = 0.0_f32;
+    let mut real_time = 0.0_f64;
     let mut start_time = TimePoint::ZERO;
     let mut spectra_type = SourceType::Unknown;
     let mut occupied = OccupancyStatus::Unknown;
@@ -622,7 +622,7 @@ fn decode_2012_n42_rad_measurement_node<'a, N: XmlElem<'a>>(
             }
         }
 
-        let mut gamma_counts: Vec<f32> = Vec::new();
+        let mut gamma_counts: Vec<f64> = Vec::new();
         let mut precomputed_sum: Option<f64> = None;
         if let Some(cdn) = channel_data_node {
             let raw_str = trim_xml_ws(cdn.value());
@@ -636,7 +636,7 @@ fn decode_2012_n42_rad_measurement_node<'a, N: XmlElem<'a>>(
                 } else {
                     SM_MAX_CHANNELS
                 };
-                split_to_floats_bytes(raw_str.as_bytes(), &mut gamma_counts, max_raw_floats);
+                split_to_doubles_bytes(raw_str.as_bytes(), &mut gamma_counts, max_raw_floats);
                 if compressed_zeros {
                     match expand_counted_zeros_fast(&gamma_counts, false) {
                         Ok((expanded, sum)) => {
@@ -650,7 +650,7 @@ fn decode_2012_n42_rad_measurement_node<'a, N: XmlElem<'a>>(
         }
 
         meas.gamma_count_sum =
-            precomputed_sum.unwrap_or_else(|| gamma_counts.iter().map(|&a| f64::from(a)).sum());
+            precomputed_sum.unwrap_or_else(|| gamma_counts.iter().copied().sum());
 
         if let Some(loc) = &inst_or_item_location {
             meas.location = Some(Arc::clone(loc));
@@ -713,7 +713,7 @@ fn decode_2012_n42_rad_measurement_node<'a, N: XmlElem<'a>>(
                         info.equation_type = EnergyCalType::UnspecifiedUsingDefaultPolynomial;
                         let eff_nbin = nbin.max(2);
                         info.coefficients.push(0.0);
-                        info.coefficients.push(3000.0 / ((eff_nbin - 1) as f32));
+                        info.coefficients.push(3000.0 / ((eff_nbin - 1) as f64));
                         guard.insert(def_cal_name.clone(), info);
                     }
                     def_cal_name
@@ -955,7 +955,7 @@ fn decode_2012_n42_rad_measurement_node<'a, N: XmlElem<'a>>(
         }
 
         if icontains(count_str, "cps") {
-            let mut countrate = 0.0_f32;
+            let mut countrate = 0.0_f64;
             if !xml_value_to_flt(Some(cdn), &mut countrate) {
                 meas.parse_warnings
                     .push(format!("Could not interpret neutron counts: {count_str}"));
@@ -968,10 +968,10 @@ fn decode_2012_n42_rad_measurement_node<'a, N: XmlElem<'a>>(
                 meas.neutron_counts.push(countrate * lt);
             }
         } else {
-            split_to_floats_bytes(count_str.as_bytes(), &mut meas.neutron_counts, 4096);
+            split_to_doubles_bytes(count_str.as_bytes(), &mut meas.neutron_counts, 4096);
         }
 
-        meas.neutron_counts_sum = meas.neutron_counts.iter().map(|&v| f64::from(v)).sum();
+        meas.neutron_counts_sum = meas.neutron_counts.iter().copied().sum();
 
         decode_2012_n42_detector_quality(&mut meas, &det_quality_nodes);
 
@@ -1255,8 +1255,8 @@ fn decode_2012_n42_rad_measurement_node<'a, N: XmlElem<'a>>(
             let inner = &meas_to_add[added_j];
             if inner.detector_name == meas_det
                 && inner.start_time == meas_start
-                && (f64::from(inner.real_time) - f64::from(meas_rt)).abs() < 0.01
-                && (f64::from(inner.live_time) - f64::from(meas_lt)).abs() < 0.01
+                && (inner.real_time - meas_rt).abs() < 0.01
+                && (inner.live_time - meas_lt).abs() < 0.01
                 && outer_cal_name != inner_cal_name
             {
                 if !already_added[i] {
@@ -1331,7 +1331,7 @@ fn get_2012_n42_energy_calibrations<'a, N: XmlElem<'a>>(
         {
             info.equation_type = EnergyCalType::Polynomial;
             let data = trim_xml_ws(cvn.value());
-            if !split_to_floats_bytes(data.as_bytes(), &mut info.coefficients, 20) {
+            if !split_to_doubles_bytes(data.as_bytes(), &mut info.coefficients, 20) {
                 return Err(SpecUtilsError::SpecFile(format!(
                     "Invalid calibration value: {data}"
                 )));
@@ -1368,17 +1368,17 @@ fn get_2012_n42_energy_calibrations<'a, N: XmlElem<'a>>(
                 if !ev_str.is_empty() && !ed_str.is_empty() {
                     let mut energies = Vec::new();
                     let mut deviations = Vec::new();
-                    let ok = split_to_floats_bytes(
+                    let ok = split_to_doubles_bytes(
                         ev_str.as_bytes(),
                         &mut energies,
                         SM_MAX_CHANNELS + 1,
-                    ) && split_to_floats_bytes(
+                    ) && split_to_doubles_bytes(
                         ed_str.as_bytes(),
                         &mut deviations,
                         SM_MAX_CHANNELS + 1,
                     ) && energies.len() == deviations.len();
                     if ok {
-                        let mut devpairs: Vec<(f32, f32)> =
+                        let mut devpairs: Vec<(f64, f64)> =
                             energies.into_iter().zip(deviations).collect();
                         devpairs.sort_by(|a, b| a.0.total_cmp(&b.0));
                         info.deviation_pairs = devpairs;
@@ -1392,7 +1392,7 @@ fn get_2012_n42_energy_calibrations<'a, N: XmlElem<'a>>(
         } else if let Some(ebn) = energy_boundary_node {
             info.equation_type = EnergyCalType::LowerChannelEdge;
             let data = trim_xml_ws(ebn.value());
-            if !split_to_floats_bytes(data.as_bytes(), &mut info.coefficients, SM_MAX_CHANNELS + 1)
+            if !split_to_doubles_bytes(data.as_bytes(), &mut info.coefficients, SM_MAX_CHANNELS + 1)
             {
                 return Err(SpecUtilsError::SpecFile(
                     "Failed to parse lower channel energies".to_owned(),
@@ -2037,7 +2037,7 @@ impl SpecFile {
                         && abs_time_diff_us(neut_start, gamma_start) < 15_000_000);
 
                 if same_start
-                    && (f64::from(neut_rt) - f64::from(gamma_rt)).abs() < 0.01 * f64::from(gamma_rt)
+                    && (neut_rt - gamma_rt).abs() < 0.01 * gamma_rt
                 {
                     let neut = measurements_each_meas[n_grp].remove(n_idx);
                     let adj_g_idx = if n_grp == g_grp && n_idx < g_idx {

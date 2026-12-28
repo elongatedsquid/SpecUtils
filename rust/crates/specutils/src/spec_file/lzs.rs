@@ -15,7 +15,7 @@ use crate::spec_file::SpecFile;
 use crate::spec_file::enums::cleanup_flags;
 use crate::spec_file::measurement::Measurement;
 use crate::string_algo::{
-    ireplace_all, istarts_with, parse_float, split, split_to_floats_delim, trim, trim_copy,
+    ireplace_all, istarts_with, parse_double, split, split_to_doubles_delim, trim, trim_copy,
 };
 use crate::xml_dom::{XmlNode, unescape_xml};
 
@@ -225,7 +225,7 @@ impl SpecFile {
         let spec_data_node = spectrum_node.first_node("data").ok_or(())?;
 
         let mut spec = Vec::new();
-        let _ = split_to_floats_delim(&spec_data_node.value, &mut spec, " \t\n\r", false, 0);
+        let _ = split_to_doubles_delim(&spec_data_node.value, &mut spec, " \t\n\r", false, 0);
         if spec.is_empty() {
             return Err(());
         }
@@ -233,15 +233,15 @@ impl SpecFile {
         let nchannel = spec.len();
         let mut meas = Measurement::new();
         meas.contained_neutron = false;
-        meas.gamma_count_sum = spec.iter().map(|&v| f64::from(v)).sum();
+        meas.gamma_count_sum = spec.iter().copied().sum();
         meas.gamma_counts = Some(Arc::new(spec));
 
         if let Some(time_node) = nano_mca_node.first_node("time") {
             if let Some(real_time_node) = time_node.first_node("real") {
-                meas.real_time = parse_float(&real_time_node.value).unwrap_or(0.0);
+                meas.real_time = parse_double(&real_time_node.value).unwrap_or(0.0);
             }
             if let Some(live_time_node) = time_node.first_node("live") {
-                meas.live_time = parse_float(&live_time_node.value).unwrap_or(0.0);
+                meas.live_time = parse_double(&live_time_node.value).unwrap_or(0.0);
             }
             if let Some(date_node) = time_node.first_node("date") {
                 let mut datestr = date_node.value.clone();
@@ -259,10 +259,10 @@ impl SpecFile {
                 calibration_node.first_node("energyB"),
             )
             && let (Some(channel_a), Some(energy_a), Some(channel_b), Some(energy_b)) = (
-                parse_float(&ch_a_n.value),
-                parse_float(&en_a_n.value),
-                parse_float(&ch_b_n.value),
-                parse_float(&en_b_n.value),
+                parse_double(&ch_a_n.value),
+                parse_double(&en_a_n.value),
+                parse_double(&ch_b_n.value),
+                parse_double(&en_b_n.value),
             )
         {
             let gain = (energy_b - energy_a) / (channel_b - channel_a);

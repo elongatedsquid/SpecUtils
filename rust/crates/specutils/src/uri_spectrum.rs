@@ -1603,8 +1603,12 @@ pub fn to_url_spectra(
                 }
                 EnergyCalType::LowerChannelEdge | EnergyCalType::InvalidEquationType => Vec::new(),
             };
-            urlspec.energy_cal_coeffs = coefs;
-            urlspec.dev_pairs = cal.deviation_pairs().to_vec();
+            urlspec.energy_cal_coeffs = coefs.into_iter().map(|c| c as f32).collect();
+            urlspec.dev_pairs = cal
+                .deviation_pairs()
+                .iter()
+                .map(|&(e, o)| (e as f32, o as f32))
+                .collect();
         }
 
         ireplace_all(&mut det_model, ":", " ");
@@ -1624,11 +1628,11 @@ pub fn to_url_spectra(
         }
 
         if spec.contained_neutron() {
-            urlspec.neut_sum = float_to_i32(spec.neutron_counts_sum() as f32);
+            urlspec.neut_sum = float_to_i32(spec.neutron_counts_sum());
         }
 
-        urlspec.live_time = spec.live_time();
-        urlspec.real_time = spec.real_time();
+        urlspec.live_time = spec.live_time() as f32;
+        urlspec.real_time = spec.real_time() as f32;
 
         if let Some(counts) = spec.gamma_counts() {
             urlspec.channel_data = counts.iter().map(|&c| float_to_u32(c)).collect();
@@ -1664,28 +1668,34 @@ pub fn to_spec_file(spec_infos: &[UrlSpectrum]) -> Result<SpecFile> {
         m.set_title(&spec.title);
 
         if spec.neut_sum >= 0 {
-            m.set_neutron_counts(vec![spec.neut_sum as f32], 0.0);
+            m.set_neutron_counts(vec![f64::from(spec.neut_sum)], 0.0);
         }
 
-        let counts: Vec<f32> = spec.channel_data.iter().map(|&v| v as f32).collect();
-        m.set_gamma_counts(Some(Arc::new(counts)), spec.live_time, spec.real_time);
+        let counts: Vec<f64> = spec.channel_data.iter().map(|&v| f64::from(v)).collect();
+        m.set_gamma_counts(
+            Some(Arc::new(counts)),
+            f64::from(spec.live_time),
+            f64::from(spec.real_time),
+        );
 
         if !spec.energy_cal_coeffs.is_empty() {
+            let coefs_f64: Vec<f64> = spec.energy_cal_coeffs.iter().map(|&c| f64::from(c)).collect();
+            let dev_f64: Vec<(f64, f64)> = spec
+                .dev_pairs
+                .iter()
+                .map(|&(e, o)| (f64::from(e), f64::from(o)))
+                .collect();
             let can_reuse = spec_index > 0
                 && first_cal.as_ref().is_some_and(|fc| {
-                    spec.energy_cal_coeffs.as_slice() == fc.coefficients()
-                        && spec.dev_pairs.as_slice() == fc.deviation_pairs()
+                    coefs_f64.as_slice() == fc.coefficients()
+                        && dev_f64.as_slice() == fc.deviation_pairs()
                         && spec.channel_data.len() == fc.num_channels()
                 });
             if can_reuse && let Some(fc) = &first_cal {
                 m.set_energy_calibration(Arc::clone(fc))?;
             } else {
                 let mut cal = EnergyCalibration::new();
-                cal.set_polynomial(
-                    spec.channel_data.len(),
-                    &spec.energy_cal_coeffs,
-                    &spec.dev_pairs,
-                )
+                cal.set_polynomial(spec.channel_data.len(), &coefs_f64, &dev_f64)
                 .map_err(|e| uri_err(format!("Energy cal given is invalid: {e}")))?;
                 let cal_arc = Arc::new(cal);
                 m.set_energy_calibration(Arc::clone(&cal_arc))?;

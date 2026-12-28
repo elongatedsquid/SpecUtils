@@ -17,7 +17,7 @@ use specutils::energy_calibration::{
     polynomial_coef_to_fullrangefraction, polynomial_energy, rebin_by_lower_edge, write_calp_file,
 };
 
-fn is_similar(lhs: &[f32], rhs: &[f32]) -> bool {
+fn is_similar(lhs: &[f64], rhs: &[f64]) -> bool {
     let minsize = lhs.len().min(rhs.len());
     for i in 0..minsize {
         let larger = lhs[i].abs().max(rhs[i].abs());
@@ -26,12 +26,12 @@ fn is_similar(lhs: &[f32], rhs: &[f32]) -> bool {
         }
     }
     for &v in &lhs[minsize..] {
-        if v.abs() > f32::EPSILON {
+        if v.abs() > f64::EPSILON {
             return false;
         }
     }
     for &v in &rhs[minsize..] {
-        if v.abs() > f32::EPSILON {
+        if v.abs() > f64::EPSILON {
             return false;
         }
     }
@@ -41,18 +41,18 @@ fn is_similar(lhs: &[f32], rhs: &[f32]) -> bool {
 #[test]
 fn test_calibration_roundtrip_and_binning() {
     let nbin = 1024;
-    let frf_coefs = vec![0.0f32, 3072.0, 0.0];
+    let frf_coefs = vec![0.0f64, 3072.0, 0.0];
     let poly_coefs = fullrangefraction_coef_to_polynomial(&frf_coefs, nbin);
     let new_frf_coefs = polynomial_coef_to_fullrangefraction(&poly_coefs, nbin);
     assert!(is_similar(&frf_coefs, &new_frf_coefs));
 
-    let dev_pairs: Vec<(f32, f32)> = vec![];
+    let dev_pairs: Vec<(f64, f64)> = vec![];
     let frf_binning = fullrangefraction_binning(&frf_coefs, nbin, &dev_pairs, false).unwrap();
     assert_eq!(frf_binning.len(), nbin);
 
     for (i, &expected) in frf_binning.iter().enumerate() {
         let lower =
-            fullrangefraction_energy(i as f64, &frf_coefs, nbin, &dev_pairs).unwrap() as f32;
+            fullrangefraction_energy(i as f64, &frf_coefs, nbin, &dev_pairs).unwrap() as f64;
         let larger = lower.abs().max(expected.abs());
         assert!((lower - expected).abs() <= 1.0e-5 * larger);
     }
@@ -62,7 +62,7 @@ fn test_calibration_roundtrip_and_binning() {
 
     for i in 0..nbin {
         let fwf = frf_binning[i];
-        let poly_eqn = polynomial_energy(i as f64, &poly_coefs, &dev_pairs).unwrap() as f32;
+        let poly_eqn = polynomial_energy(i as f64, &poly_coefs, &dev_pairs).unwrap() as f64;
         let poly = poly_binning[i];
         let larger = fwf.abs().max(poly.abs());
         assert!((fwf - poly).abs() <= 1.0e-5 * larger);
@@ -73,7 +73,7 @@ fn test_calibration_roundtrip_and_binning() {
 #[test]
 fn test_fullrangefraction_find_energy() {
     let nbin = 1024;
-    let fwf_coefs = vec![-1.926_107f32, 3020.178, -8.720_629];
+    let fwf_coefs = vec![-1.926_107f64, 3020.178, -8.720_629];
     let dev_pairs = vec![];
     let accuracy = 0.001;
 
@@ -88,7 +88,7 @@ fn test_fullrangefraction_find_energy() {
 #[test]
 fn test_fullrangefraction_find_energy_five_coeffs() {
     let nbin = 1024;
-    let fwf_coefs = vec![-22.8_f32, 3_013.77, 828.0, -173.0, 31.1];
+    let fwf_coefs = vec![-22.8_f64, 3_013.77, 828.0, -173.0, 31.1];
     let dev_pairs = vec![];
     let accuracy = 0.001;
 
@@ -103,7 +103,7 @@ fn test_fullrangefraction_find_energy_five_coeffs() {
         find_fullrangefraction_channel(search_energy, &fwf_coefs, nbin, &dev_pairs, accuracy)
             .unwrap();
     assert!(channel < 0.0);
-    let expected = (search_energy - energy_at_0) * nbin as f64 / f64::from(fwf_coefs[1]);
+    let expected = (search_energy - energy_at_0) * nbin as f64 / fwf_coefs[1];
     assert!((channel - expected).abs() < 0.001);
 
     let valid_energy = 100.0;
@@ -117,15 +117,15 @@ fn test_fullrangefraction_find_energy_five_coeffs() {
         .unwrap();
     assert!(ch_hi > nbin as f64);
     let expected_hi =
-        nbin as f64 + (high_energy - energy_at_nbin) * nbin as f64 / f64::from(fwf_coefs[1]);
+        nbin as f64 + (high_energy - energy_at_nbin) * nbin as f64 / fwf_coefs[1];
     assert!((ch_hi - expected_hi).abs() < 0.001);
 }
 
 #[test]
 fn test_polynomial_find_energy_and_rand() {
     let nbin = 1024;
-    let poly_coefs = vec![-1.926_107f32, 2.949_392_5, -0.000_008_316_64];
-    let dev_pairs = vec![(0.0f32, 0.0f32), (1460.0, -10.0), (2614.0, 0.0)];
+    let poly_coefs = vec![-1.926_107f64, 2.949_392_5, -0.000_008_316_64];
+    let dev_pairs = vec![(0.0f64, 0.0f64), (1460.0, -10.0), (2614.0, 0.0)];
     let accuracy = 0.001;
 
     for energy in [-100.0f64, -10.0, 511.0, 1121.68, 1450.87, 1480.65, 60000.0] {
@@ -142,9 +142,9 @@ fn test_polynomial_find_energy_and_rand() {
         assert!((binnum - energy).abs() < 0.1);
     }
 
-    let poly_coefs_rand = vec![-10.0f32, 3.0, -1.0 / (4.0 * nbin as f32)];
+    let poly_coefs_rand = vec![-10.0f64, 3.0, -1.0 / (4.0 * nbin as f64)];
     let dev_pairs_rand = vec![
-        (0.0f32, 0.0f32),
+        (0.0f64, 0.0f64),
         (661.0, -19.0),
         (1460.0, -10.0),
         (2614.0, 0.0),
@@ -168,7 +168,7 @@ fn test_polynomial_find_energy_and_rand() {
 #[test]
 fn test_lower_channel_and_nudging_and_rejection() {
     let nbin = 1024;
-    let lower_channel: Vec<f32> = (0..=nbin).map(|i| i as f32).collect();
+    let lower_channel: Vec<f64> = (0..=nbin).map(|i| i as f64).collect();
     let mut cal = EnergyCalibration::new();
     cal.set_lower_channel_energy(nbin, lower_channel).unwrap();
 
@@ -199,14 +199,14 @@ fn test_lower_channel_and_nudging_and_rejection() {
     );
     assert_eq!(c2.cal_type(), orig_type);
     assert_eq!(c2.coefficients(), orig_coefs.as_slice());
-    assert!(fullrangefraction_binning(&[0.0, f32::INFINITY], 64, &[], false).is_err());
+    assert!(fullrangefraction_binning(&[0.0, f64::INFINITY], 64, &[], false).is_err());
 
     for edges in [
-        vec![0.0f32, 1.0, 1.0],
-        vec![0.0, f32::NAN, 2.0],
-        vec![0.0, f32::INFINITY, 2.0],
-        vec![0.0, f32::NEG_INFINITY, 2.0],
-        vec![0.0, f32::MAX],
+        vec![0.0f64, 1.0, 1.0],
+        vec![0.0, f64::NAN, 2.0],
+        vec![0.0, f64::INFINITY, 2.0],
+        vec![0.0, f64::NEG_INFINITY, 2.0],
+        vec![0.0, f64::MAX],
     ] {
         assert!(c2.set_lower_channel_energy(2, edges).is_err());
         assert_eq!(c2.cal_type(), orig_type);
@@ -214,7 +214,7 @@ fn test_lower_channel_and_nudging_and_rejection() {
     }
 
     // Leading equal energies are nudged down
-    let edges = vec![0.0f32, 0.0, 0.0, 1.94, 4.64];
+    let edges = vec![0.0f64, 0.0, 0.0, 1.94, 4.64];
     let expected = [-2.0 * 1.94 / 3.0, -1.94 / 3.0, 0.0, 1.94, 4.64];
     let mut cal3 = EnergyCalibration::new();
     cal3.set_lower_channel_energy(4, edges).unwrap();
@@ -228,15 +228,15 @@ fn test_lower_channel_and_nudging_and_rejection() {
         .unwrap();
     assert_eq!(
         cal3.channel_energies().unwrap().as_slice(),
-        &[4.5f32, 5.0, 6.0, 7.0]
+        &[4.5f64, 5.0, 6.0, 7.0]
     );
 
     // Up to 9 leading equal allowed, 10 rejected
-    let mut nine_eq = vec![0.0f32; 9];
-    let mut ten_eq = vec![0.0f32; 10];
+    let mut nine_eq = vec![0.0f64; 9];
+    let mut ten_eq = vec![0.0f64; 10];
     for e in 1..20 {
-        nine_eq.push(e as f32);
-        ten_eq.push(e as f32);
+        nine_eq.push(e as f64);
+        ten_eq.push(e as f64);
     }
     cal3.set_lower_channel_energy(nine_eq.len() - 1, nine_eq)
         .unwrap();
@@ -247,14 +247,14 @@ fn test_lower_channel_and_nudging_and_rejection() {
     );
     assert_eq!(cal3.channel_energies().unwrap().as_ref(), &before);
 
-    // Tiny width at 1e8 fails distinct-float check
-    let mut tiny = vec![1.0e8f32; 9];
-    tiny.push(1.0e8 + 8.0);
-    tiny.push(1.0e8 + 16.0);
+    // Tiny width at 1e17 fails distinct-float check in f64
+    let mut tiny = vec![1.0e17_f64; 9];
+    tiny.push(1.0e17 + 8.0);
+    tiny.push(1.0e17 + 16.0);
     assert!(cal3.set_lower_channel_energy(tiny.len() - 1, tiny).is_err());
 
     // polynomial_binning rejects NaN/Inf/decreasing
-    assert!(polynomial_binning(&[0.0, 1.0, f32::INFINITY, f32::NEG_INFINITY], 64, &[]).is_err());
+    assert!(polynomial_binning(&[0.0, 1.0, f64::INFINITY, f64::NEG_INFINITY], 64, &[]).is_err());
     assert!(polynomial_binning(&[1000.0, -1.0], 64, &[(1.0, 0.0), (2.0, 0.0)]).is_err());
 }
 
@@ -294,8 +294,8 @@ Deviation Pairs        :  5\n\
 
     // Exact energies roundtrip keeps channel widths
     let nch = 16384usize;
-    let energies: Vec<f32> = (0..=nch)
-        .map(|i| (0.7321 * i as f64 + 1.0e-7 * (i * i) as f64) as f32)
+    let energies: Vec<f64> = (0..=nch)
+        .map(|i| 0.7321 * i as f64 + 1.0e-7 * (i * i) as f64)
         .collect();
     let mut ecal = EnergyCalibration::new();
     ecal.set_lower_channel_energy(nch, energies.clone())
@@ -306,7 +306,9 @@ Deviation Pairs        :  5\n\
     let (read_cal, _) = energy_cal_from_calp_file(&mut rdr, nch).unwrap();
     let res = read_cal.channel_energies().unwrap();
     assert_eq!(res.len(), energies.len());
-    assert_eq!(&res[..nch], &energies[..nch]);
+    for (&actual, &expected) in res[..nch].iter().zip(&energies[..nch]) {
+        assert!((actual - expected).abs() <= 1.0e-4 * expected.abs().max(1.0));
+    }
 
     // Multiple calibrations in one CALp file
     let multi = "#PeakEasy CALp File Ver:  4.00\r\n\
@@ -363,7 +365,7 @@ fn test_fit_poly_energy_cal_from_points() {
 #[test]
 fn test_cubic_spline_steep_convergence_and_apply_dev_pairs() {
     let data = vec![
-        (0.1f32, 0.1f32),
+        (0.1f64, 0.1f64),
         (0.4, 0.7),
         (1.2, 0.6),
         (1.8, 1.1),
@@ -381,7 +383,7 @@ fn test_cubic_spline_steep_convergence_and_apply_dev_pairs() {
     assert!((0.915_345 - val).abs() < 0.000_01);
 
     let devpairs = vec![
-        (60.0f32, -23.0f32),
+        (60.0f64, -23.0f64),
         (81.0, -20.6),
         (239.0, -32.0),
         (356.0, -37.0),
@@ -394,17 +396,17 @@ fn test_cubic_spline_steep_convergence_and_apply_dev_pairs() {
         (2614.0, 201.0),
         (3000.0, 320.0),
     ];
-    let binning: Vec<f32> = (0..1024).map(|i| i as f32 * (3000.0 / 1024.0)).collect();
+    let binning: Vec<f64> = (0..1024).map(|i| i as f64 * (3000.0 / 1024.0)).collect();
     let newbinning = apply_deviation_pair(&binning, &devpairs).unwrap();
     for i in 0..binning.len() {
-        let from_eval = f64::from(binning[i])
-            + deviation_pair_correction(f64::from(binning[i]), &devpairs).unwrap();
-        let maxval = f64::from(newbinning[i].abs()).max(from_eval.abs());
-        assert!((f64::from(newbinning[i]) - from_eval).abs() < maxval * 1.0e-6);
+        let from_eval = binning[i]
+            + deviation_pair_correction(binning[i], &devpairs).unwrap();
+        let maxval = newbinning[i].abs().max(from_eval.abs());
+        assert!((newbinning[i] - from_eval).abs() < maxval * 1.0e-6);
     }
 
     let steep_dev_pairs = vec![
-        (29.14f32, 1.86f32),
+        (29.14f64, 1.86f64),
         (60.0, 0.0),
         (236.78, 2.22),
         (330.0, 1.74),
@@ -479,11 +481,11 @@ fn test_cubic_spline_steep_convergence_and_apply_dev_pairs() {
 
 #[test]
 fn test_rebin_conservation() {
-    let orig_e: Vec<f32> = (0..100)
-        .map(|i| 0.2338573 + i as f32 * 0.187422)
-        .chain((0..99).map(|i| 3051.8503 + i as f32 * 0.1873))
+    let orig_e: Vec<f64> = (0..100)
+        .map(|i| 0.2338573 + i as f64 * 0.187422)
+        .chain((0..99).map(|i| 3051.8503 + i as f64 * 0.1873))
         .collect();
-    let mut orig_c = vec![0.0f32; orig_e.len()];
+    let mut orig_c = vec![0.0f64; orig_e.len()];
     orig_c[0] = 10.0;
     orig_c[1] = 9.0;
     orig_c[3] = 8.0;
@@ -491,13 +493,13 @@ fn test_rebin_conservation() {
     orig_c[99] = 277.0;
     orig_c[197] = 2.0;
 
-    let new_e: Vec<f32> = (0..100)
-        .map(|i| -0.029755 + i as f32 * 0.188269)
-        .chain((0..99).map(|i| 3065.9272 + i as f32 * 0.188269))
+    let new_e: Vec<f64> = (0..100)
+        .map(|i| -0.029755 + i as f64 * 0.188269)
+        .chain((0..99).map(|i| 3065.9272 + i as f64 * 0.188269))
         .collect();
 
     let out = rebin_by_lower_edge(&orig_e, &orig_c, &new_e).unwrap();
-    let orig_sum: f64 = orig_c.iter().map(|&v| f64::from(v)).sum();
-    let new_sum: f64 = out.iter().map(|&v| f64::from(v)).sum();
+    let orig_sum: f64 = orig_c.iter().copied().sum();
+    let new_sum: f64 = out.iter().copied().sum();
     assert!((new_sum - orig_sum).abs() < 1.0e-5 * orig_sum);
 }

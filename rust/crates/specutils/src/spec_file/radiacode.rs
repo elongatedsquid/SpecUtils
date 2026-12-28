@@ -16,27 +16,27 @@ use crate::spec_file::SpecFile;
 use crate::spec_file::enums::{DetectorType, SourceType, cleanup_flags};
 use crate::spec_file::measurement::Measurement;
 use crate::string_algo::{
-    icontains, is_c_space, parse_float, parse_int, split_to_floats_bytes, trim,
+    icontains, is_c_space, parse_double, parse_int, split_to_doubles_bytes, trim,
 };
 use crate::xml_dom::{XmlNode, unescape_xml};
 use crate::{Result, SpecUtilsError};
 
 /// Estimates RadiaCode-102 live time from real time and total counts assuming 5 us/pulse dead time.
 // Ported from: src/SpecFile_radiacode.cpp:estimate_radiacode102_live_time
-fn estimate_radiacode102_live_time(real_time: f32, total_counts: f64) -> f32 {
-    if real_time <= 0.0_f32 || total_counts <= 0.0_f64 {
+fn estimate_radiacode102_live_time(real_time: f64, total_counts: f64) -> f64 {
+    if real_time <= 0.0_f64 || total_counts <= 0.0_f64 {
         return real_time;
     }
 
     let dead_time_pp: f64 = 5.0e-6;
-    let detected_cps = total_counts / f64::from(real_time);
+    let detected_cps = total_counts / real_time;
     if detected_cps > (1.0 / dead_time_pp) || detected_cps.is_nan() || detected_cps.is_infinite() {
         return real_time;
     }
 
     let estimated_true_cps = detected_cps / (1.0 - detected_cps * dead_time_pp);
-    let live_time = f64::from(real_time) * (detected_cps / estimated_true_cps);
-    live_time as f32
+    
+    real_time * (detected_cps / estimated_true_cps)
 }
 
 /// Populates detector metadata if `instrument_model` identifies a RadiaCode device.
@@ -275,8 +275,8 @@ fn parse_sstream_u64(s: &str) -> Option<u64> {
     Some(if neg { val.wrapping_neg() } else { val })
 }
 
-/// Parses a `f32` from the leading token of `s`, matching C++ `std::stringstream >> float`.
-fn parse_sstream_f32(s: &str) -> Option<f32> {
+/// Parses a `f64` from the leading token of `s`, matching C++ `std::stringstream >> float`.
+fn parse_sstream_f64(s: &str) -> Option<f64> {
     let bytes = s.as_bytes();
     let mut start = 0usize;
     while start < bytes.len() && is_c_space(bytes[start]) {
@@ -328,8 +328,8 @@ fn parse_sstream_f32(s: &str) -> Option<f32> {
         }
     }
 
-    let val: f32 = s[start..i].parse().ok()?;
-    if val.is_infinite() || (val == 0.0_f32 && has_nonzero) {
+    let val: f64 = s[start..i].parse().ok()?;
+    if val.is_infinite() || (val == 0.0_f64 && has_nonzero) {
         return None;
     }
     Some(val)
@@ -366,7 +366,7 @@ fn parse_radiacode_meas(
     let real_time_node = spectrum_node.first_inode("MeasurementTime");
     let live_time_node = spectrum_node.first_inode("LiveTime");
 
-    if let Some(rt_val) = real_time_node.and_then(|n| parse_float(&n.value)) {
+    if let Some(rt_val) = real_time_node.and_then(|n| parse_double(&n.value)) {
         meas.real_time = rt_val;
     } else {
         meas.parse_warnings
@@ -377,7 +377,7 @@ fn parse_radiacode_meas(
     if let Some(ltn) = live_time_node
         && !ltn.value.is_empty()
     {
-        if let Some(lt_val) = parse_float(&ltn.value) {
+        if let Some(lt_val) = parse_double(&ltn.value) {
             meas.live_time = lt_val;
         } else {
             meas.parse_warnings
@@ -433,7 +433,7 @@ fn parse_radiacode_meas(
                 0
             }
         };
-        channel_counts.push(value as f32);
+        channel_counts.push(value as f64);
     }
 
     if error_with_cc {
@@ -455,14 +455,14 @@ fn parse_radiacode_meas(
         ));
     }
 
-    let gamma_sum: f64 = channel_counts.iter().map(|&v| f64::from(v)).sum();
+    let gamma_sum: f64 = channel_counts.iter().copied().sum();
     meas.gamma_counts = Some(Arc::new(channel_counts));
 
     let energy_cal_node = spectrum_node.first_inode("EnergyCalibration");
     if let Some(coeffs_node) = energy_cal_node.and_then(|n| n.first_inode("Coefficients")) {
         let mut cal_coefs = Vec::new();
         for coef_node in coeffs_node.children_named("Coefficient") {
-            if let Some(coef_val) = parse_float(&coef_node.value) {
+            if let Some(coef_val) = parse_double(&coef_node.value) {
                 cal_coefs.push(coef_val);
             } else {
                 meas.parse_warnings
@@ -488,7 +488,7 @@ fn parse_radiacode_meas(
 
     if live_time_node.is_none_or(|n| n.value.is_empty()) && is_radiacode {
         meas.live_time = estimate_radiacode102_live_time(meas.real_time, meas.gamma_count_sum);
-        if f64::from((meas.live_time - meas.real_time).abs()) > 0.001 * f64::from(meas.real_time) {
+        if (meas.live_time - meas.real_time).abs() > 0.001 * meas.real_time {
             meas.parse_warnings.push(
                 "An estimated dead-time correction has been used to correct spectrum live-time."
                     .to_owned(),
@@ -828,12 +828,12 @@ impl SpecFile {
                 let mut cal_coefs = Vec::with_capacity(3);
                 for i in 0..3 {
                     let off = 4 * i + 4;
-                    let tmp = f32::from_le_bytes([
+                    let tmp = f64::from(f32::from_le_bytes([
                         raw_bytes[off],
                         raw_bytes[off + 1],
                         raw_bytes[off + 2],
                         raw_bytes[off + 3],
-                    ]);
+                    ]));
                     cal_coefs.push(tmp);
                 }
 
@@ -877,7 +877,7 @@ impl SpecFile {
                 continue;
             }
 
-            let Some(num_seconds) = parse_sstream_f32(&line[end_timestamp_pos + 1..=end_nsecond])
+            let Some(num_seconds) = parse_sstream_f64(&line[end_timestamp_pos + 1..=end_nsecond])
             else {
                 skipped_lines += 1;
                 continue;
@@ -886,7 +886,7 @@ impl SpecFile {
             let counts_bytes = &line.as_bytes()[end_nsecond + 1..];
             let mut meas_warnings = Vec::new();
             let mut channel_counts = Vec::new();
-            if !split_to_floats_bytes(counts_bytes, &mut channel_counts, 0) {
+            if !split_to_doubles_bytes(counts_bytes, &mut channel_counts, 0) {
                 meas_warnings.push("All channel counts may not have been read.".to_owned());
             }
 
@@ -909,15 +909,15 @@ impl SpecFile {
                 ));
             }
 
-            channel_counts.resize(num_channels, 0.0_f32);
+            channel_counts.resize(num_channels, 0.0_f64);
 
             let mut real_time = if last_timestamp <= this_timestamp {
                 num_seconds
             } else {
                 // Preserves C++ uint64_t wraparound subtraction behavior.
                 let implied =
-                    (1.0e-8_f64 * (this_timestamp.wrapping_sub(last_timestamp) as f64)) as f32;
-                if f64::from((implied - num_seconds).abs()) > 1.5 {
+                    1.0e-8_f64 * (this_timestamp.wrapping_sub(last_timestamp) as f64);
+                if (implied - num_seconds).abs() > 1.5 {
                     meas_warnings.push(format!(
                         "Indeterminant real-time: timestamp implied {implied:.6} seconds"
                     ));
@@ -927,13 +927,13 @@ impl SpecFile {
                 }
             };
 
-            if real_time < 0.0_f32 || real_time.is_infinite() || real_time.is_nan() {
+            if real_time < 0.0_f64 || real_time.is_infinite() || real_time.is_nan() {
                 meas_warnings.push("Real-time was negative, setting to zero.".to_owned());
-                real_time = 0.0_f32;
+                real_time = 0.0_f64;
             }
 
             last_timestamp = this_timestamp;
-            let gamma_sum: f64 = channel_counts.iter().map(|&v| f64::from(v)).sum();
+            let gamma_sum: f64 = channel_counts.iter().copied().sum();
 
             let mut meas = Measurement::new();
             meas.real_time = real_time;

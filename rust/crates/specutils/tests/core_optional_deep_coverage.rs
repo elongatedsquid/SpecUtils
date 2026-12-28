@@ -51,19 +51,19 @@ use specutils::string_algo::{
 };
 use specutils::xml_dom::{XmlNode, parse_xml};
 
-fn make_poly_cal(nch: usize, coeffs: &[f32], dev: &[(f32, f32)]) -> Arc<EnergyCalibration> {
+fn make_poly_cal(nch: usize, coeffs: &[f64], dev: &[(f64, f64)]) -> Arc<EnergyCalibration> {
     let mut cal = EnergyCalibration::new();
     cal.set_polynomial(nch, coeffs, dev).unwrap();
     Arc::new(cal)
 }
 
-fn make_frf_cal(nch: usize, coeffs: &[f32], dev: &[(f32, f32)]) -> Arc<EnergyCalibration> {
+fn make_frf_cal(nch: usize, coeffs: &[f64], dev: &[(f64, f64)]) -> Arc<EnergyCalibration> {
     let mut cal = EnergyCalibration::new();
     cal.set_full_range_fraction(nch, coeffs, dev).unwrap();
     Arc::new(cal)
 }
 
-fn make_lce_cal(nch: usize, energies: Vec<f32>) -> Arc<EnergyCalibration> {
+fn make_lce_cal(nch: usize, energies: Vec<f64>) -> Arc<EnergyCalibration> {
     let mut cal = EnergyCalibration::new();
     cal.set_lower_channel_energy(nch, energies).unwrap();
     Arc::new(cal)
@@ -72,9 +72,9 @@ fn make_lce_cal(nch: usize, energies: Vec<f32>) -> Arc<EnergyCalibration> {
 fn make_gamma_meas(
     det_name: &str,
     sample: i32,
-    counts: Vec<f32>,
-    lt: f32,
-    rt: f32,
+    counts: Vec<f64>,
+    lt: f64,
+    rt: f64,
     cal: Option<Arc<EnergyCalibration>>,
 ) -> Measurement {
     let mut m = Measurement::new();
@@ -760,7 +760,7 @@ fn cleanup_missing_cal_borrowed_across_different_channel_counts() {
 
     // 4. LowerChannelEdge borrowed: 64ch -> 32ch succeeds; 16ch -> 32ch fails & falls back to default
     let mut sf = SpecFile::new();
-    let energies64: Vec<f32> = (0..=64).map(|i| i as f32 * 10.0).collect();
+    let energies64: Vec<f64> = (0..=64).map(|i| i as f64 * 10.0).collect();
     let lce64 = make_lce_cal(64, energies64);
     sf.add_measurement(
         make_gamma_meas("DetD", 1, vec![1.0; 64], 10.0, 10.0, Some(lce64)),
@@ -782,7 +782,7 @@ fn cleanup_missing_cal_borrowed_across_different_channel_counts() {
     );
 
     let mut sf_short = SpecFile::new();
-    let energies16: Vec<f32> = (0..=16).map(|i| i as f32 * 10.0).collect();
+    let energies16: Vec<f64> = (0..=16).map(|i| i as f64 * 10.0).collect();
     let lce16 = make_lce_cal(16, energies16);
     sf_short
         .add_measurement(
@@ -980,15 +980,15 @@ fn cleanup_mark_summed_detectors_as_derived_and_merging_neutrons() {
     // 1. mark_summed_detectors_as_derived: <3 detectors returns false
     let mut sf = SpecFile::new();
     let cal = make_poly_cal(32, &[0.0, 3.0], &[]);
-    let counts_a: Vec<f32> = (0..32).map(|i| (i + 1) as f32 * 10.0).collect();
-    let counts_b: Vec<f32> = (0..32).map(|i| (i + 2) as f32 * 5.0).collect();
-    let counts_sum: Vec<f32> = counts_a
+    let counts_a: Vec<f64> = (0..32).map(|i| (i + 1) as f64 * 10.0).collect();
+    let counts_b: Vec<f64> = (0..32).map(|i| (i + 2) as f64 * 5.0).collect();
+    let counts_sum: Vec<f64> = counts_a
         .iter()
         .zip(counts_b.iter())
         .map(|(a, b)| a + b)
         .collect();
-    let counts_zero = vec![0.0_f32; 32];
-    let counts_small: Vec<f32> = vec![1.0_f32; 32]; // sum = 32 < 100
+    let counts_zero = vec![0.0_f64; 32];
+    let counts_small: Vec<f64> = vec![1.0_f64; 32]; // sum = 32 < 100
 
     sf.add_measurement(
         make_gamma_meas("DetA", 1, counts_a, 10.0, 10.0, Some(Arc::clone(&cal))),
@@ -1566,7 +1566,7 @@ fn cleanup_sum_measurements_and_calp_application() {
         )
         .unwrap()
         .unwrap();
-    assert!((summed_rebin.gamma_counts().unwrap().iter().sum::<f32>() - 240.0).abs() < 1e-2);
+    assert!((summed_rebin.gamma_counts().unwrap().iter().sum::<f64>() - 240.0).abs() < 1e-2);
 
     // set_energy_calibration_from_calp_file: no gamma spectra -> Err
     let mut empty_sf = SpecFile::new();
@@ -1619,7 +1619,7 @@ fn cleanup_sum_measurements_and_calp_application() {
     // Multi-channel-count LowerChannelEdge CALp (Exact Energies >= 33 entries)
     let mut lce_calp = String::from("#PeakEasy CALp File Ver: 4.00\nExact Energies: 33\n");
     for i in 0..33 {
-        lce_calp.push_str(&format!("{:.3}\n", i as f32 * 5.0));
+        lce_calp.push_str(&format!("{:.3}\n", i as f64 * 5.0));
     }
     lce_calp.push_str("#END\n");
     let mut cur = Cursor::new(lce_calp.as_bytes());
@@ -1679,7 +1679,7 @@ fn energy_calibration_validation_ordering_combine_rebin_calp_and_fit() {
             .is_err()
     );
     assert!(cal.set_polynomial(16, &[1.0], &[]).is_err());
-    assert!(cal.set_polynomial(16, &[0.0, f32::NAN], &[]).is_err());
+    assert!(cal.set_polynomial(16, &[0.0, f64::NAN], &[]).is_err());
     assert!(cal.set_polynomial(16, &[-600.0, 1.0], &[]).is_err());
     assert!(cal.set_polynomial(16, &[6000.0, 1.0], &[]).is_err());
     assert!(cal.set_polynomial(16, &[0.0, 500.0], &[]).is_err());
@@ -1694,7 +1694,7 @@ fn energy_calibration_validation_ordering_combine_rebin_calp_and_fit() {
     );
     assert!(cal.set_full_range_fraction(16, &[10.0], &[]).is_err());
     assert!(
-        cal.set_full_range_fraction(16, &[0.0, f32::INFINITY], &[])
+        cal.set_full_range_fraction(16, &[0.0, f64::INFINITY], &[])
             .is_err()
     );
 
@@ -1710,7 +1710,7 @@ fn energy_calibration_validation_ordering_combine_rebin_calp_and_fit() {
             .is_err()
     );
     // Too many leading equal energies (>9)
-    let mut ten_zeros = vec![0.0_f32; 10];
+    let mut ten_zeros = vec![0.0_f64; 10];
     ten_zeros.extend([10.0, 20.0]);
     assert!(cal.set_lower_channel_energy(11, ten_zeros).is_err());
     // Non-monotonic
@@ -1753,8 +1753,8 @@ fn energy_calibration_validation_ordering_combine_rebin_calp_and_fit() {
     let p5 = make_poly_cal(16, &[0.0, 3.0], &[]);
     let p6 = make_poly_cal(16, &[0.0, 2.0, 0.01], &[]);
     let f1 = make_frf_cal(16, &[0.0, 32.0], &[]);
-    let l1 = make_lce_cal(16, (0..=16).map(|i| i as f32 * 2.0).collect());
-    let l2 = make_lce_cal(16, (0..=16).map(|i| i as f32 * 2.5).collect());
+    let l1 = make_lce_cal(16, (0..=16).map(|i| i as f64 * 2.0).collect());
+    let l2 = make_lce_cal(16, (0..=16).map(|i| i as f64 * 2.5).collect());
 
     assert!(!EnergyCalibration::cpp_less_than(&inv, &inv));
     assert!(EnergyCalibration::cpp_less_than(&inv, &p1));
@@ -1829,7 +1829,7 @@ fn energy_calibration_validation_ordering_combine_rebin_calp_and_fit() {
     );
     assert!(!calibration_is_valid(
         EnergyCalType::Polynomial,
-        &[0.0, f32::NAN],
+        &[0.0, f64::NAN],
         &[],
         16
     ));
@@ -1864,7 +1864,7 @@ fn energy_calibration_validation_ordering_combine_rebin_calp_and_fit() {
         16
     ));
     for len in 1..=6 {
-        let coeffs: Vec<f32> = (0..len).map(|i| (i + 1) as f32 * 0.1).collect();
+        let coeffs: Vec<f64> = (0..len).map(|i| (i + 1) as f64 * 0.1).collect();
         let shifted = polynomial_cal_remove_first_channels(5, &coeffs);
         assert_eq!(shifted.len(), len);
     }
@@ -1916,7 +1916,7 @@ fn energy_calibration_validation_ordering_combine_rebin_calp_and_fit() {
         &[0.0, 2.0, 5.0, 25.0, 35.0, 60.0],
     )
     .unwrap();
-    assert!((rebinned.iter().sum::<f32>() - 150.0).abs() < 1e-3);
+    assert!((rebinned.iter().sum::<f64>() - 150.0).abs() < 1e-3);
 
     // write_calp_file & energy_cal_from_calp_file edge & error cases
     let mut out = Vec::new();
@@ -1982,8 +1982,8 @@ fn energy_calibration_validation_ordering_combine_rebin_calp_and_fit() {
     assert!(fit_poly_energy_cal_from_points(&[], 1).is_err());
     assert!(fit_poly_energy_cal_from_points(&[(1.0, 2.0)], 0).is_err());
     assert!(fit_poly_energy_cal_from_points(&[(1.0, 2.0)], 2).is_err());
-    assert!(fit_poly_energy_cal_from_points(&[(f32::NAN, 2.0)], 1).is_err());
-    assert!(fit_poly_energy_cal_from_points(&[(1.0, f32::INFINITY)], 1).is_err());
+    assert!(fit_poly_energy_cal_from_points(&[(f64::NAN, 2.0)], 1).is_err());
+    assert!(fit_poly_energy_cal_from_points(&[(1.0, f64::INFINITY)], 1).is_err());
     assert!(fit_poly_energy_cal_from_points(&[(0.0, 10.0), (0.0, 20.0)], 1).is_err());
     let g1 = fit_poly_energy_cal_from_points(&[(10.0, 30.0), (20.0, 60.0)], 1).unwrap();
     assert!((g1[1] - 3.0).abs() < 1e-4);
@@ -2560,7 +2560,7 @@ mod uri_tests {
         m_frf.set_position(-106.5, 35.1, TimePoint::ZERO);
         m_frf.set_neutron_counts(vec![7.0], 11.0);
         m_frf.set_title("A".repeat(80));
-        let lce = make_lce_cal(16, (0..=16).map(|i| i as f32 * 10.0).collect());
+        let lce = make_lce_cal(16, (0..=16).map(|i| i as f64 * 10.0).collect());
         let m_lce = make_gamma_meas("D1", 2, vec![3.0; 16], 10.0, 11.0, Some(lce));
 
         let url_specs = to_url_spectra(&[Arc::new(m_frf), Arc::new(m_lce)], "Model:1").unwrap();
@@ -2774,15 +2774,15 @@ mod d3_tests {
             1,
             vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
             -5.0,
-            f32::NAN,
+            f64::NAN,
             Some(frf_low_e),
         );
-        m_frf.set_neutron_counts(vec![-1.0], f32::NAN);
+        m_frf.set_neutron_counts(vec![-1.0], f64::NAN);
 
         let frf_plain = make_frf_cal(8, &[0.0, 3000.0], &[]);
         let m_bg = make_gamma_meas("D2", 1, vec![0.5; 8], 100.0, 105.0, Some(frf_plain));
 
-        let lce = make_lce_cal(8, (0..=8).map(|i| i as f32 * 100.0).collect());
+        let lce = make_lce_cal(8, (0..=8).map(|i| i as f64 * 100.0).collect());
         let mut m_sec = make_gamma_meas("D3", 1, vec![2.0; 8], 50.0, 52.0, Some(lce));
         m_sec.set_title("Secondary Spec");
 
@@ -3221,7 +3221,7 @@ fn location_math_xml_and_equality() {
     // Polar with NaN distance & NaN angles
     let p_nan = RelativeLocation {
         coord_type: CoordinateType::Polar,
-        coordinates: [f32::NAN, f32::NAN, f32::NAN],
+        coordinates: [f64::NAN, f64::NAN, f64::NAN],
         ..RelativeLocation::default()
     };
     assert!(p_nan.dx().is_nan());
@@ -3229,19 +3229,19 @@ fn location_math_xml_and_equality() {
     assert!(p_nan.dz().is_nan());
     let p_partial = RelativeLocation {
         coord_type: CoordinateType::Polar,
-        coordinates: [f32::NAN, f32::NAN, 10.0],
+        coordinates: [f64::NAN, f64::NAN, 10.0],
         ..RelativeLocation::default()
     };
     assert!((p_partial.dz() - 10.0).abs() < 1e-4);
 
     // Cartesian azimuth all quadrants + NaN + origin
     for (coords, exp_az) in [
-        ([10.0, 0.0, 10.0], 45.0_f32),     // x>0
-        ([10.0, 0.0, -10.0], 135.0_f32),   // x<0, y>=0
-        ([-10.0, 0.0, -10.0], -135.0_f32), // x<0, y<0
-        ([10.0, 0.0, 0.0], 90.0_f32),      // x==0, y>0
-        ([-10.0, 0.0, 0.0], -90.0_f32),    // x==0, y<0
-        ([0.0, 0.0, 0.0], 0.0_f32),        // x==0, y==0
+        ([10.0, 0.0, 10.0], 45.0_f64),     // x>0
+        ([10.0, 0.0, -10.0], 135.0_f64),   // x<0, y>=0
+        ([-10.0, 0.0, -10.0], -135.0_f64), // x<0, y<0
+        ([10.0, 0.0, 0.0], 90.0_f64),      // x==0, y>0
+        ([-10.0, 0.0, 0.0], -90.0_f64),    // x==0, y<0
+        ([0.0, 0.0, 0.0], 0.0_f64),        // x==0, y==0
     ] {
         let rl = RelativeLocation {
             coord_type: CoordinateType::Cartesian,
@@ -3254,7 +3254,7 @@ fn location_math_xml_and_equality() {
     }
     let c_nan = RelativeLocation {
         coord_type: CoordinateType::Cartesian,
-        coordinates: [f32::NAN, f32::NAN, f32::NAN],
+        coordinates: [f64::NAN, f64::NAN, f64::NAN],
         ..RelativeLocation::default()
     };
     assert!(c_nan.azimuth().is_nan());
@@ -3677,7 +3677,7 @@ fn filesystem_parse_utils_string_algo_and_datetime_edge_cases() {
     assert!(!safe_get_line(&mut cur, &mut b, 10).unwrap());
 
     // expand_counted_zeros errors & compress_to_counted_zeros
-    assert!(expand_counted_zeros(&[0.0, f32::NAN]).is_err());
+    assert!(expand_counted_zeros(&[0.0, f64::NAN]).is_err());
     assert!(expand_counted_zeros(&[0.0, 0.2]).is_err());
     assert!(expand_counted_zeros(&[0.0, 70000.0]).is_err());
     assert!(expand_counted_zeros(&[0.0, 65000.0, 0.0, 65000.0, 0.0, 5000.0]).is_err());
@@ -3766,13 +3766,13 @@ fn filesystem_parse_utils_string_algo_and_datetime_edge_cases() {
         "Other"
     );
 
-    assert_eq!(float_to_u32(f32::NAN), 0);
+    assert_eq!(float_to_u32(f64::NAN), 0);
     assert_eq!(float_to_u32(-1.0), 0);
     assert_eq!(float_to_u32(1e20), u32::MAX);
-    assert_eq!(float_to_i32(f32::INFINITY), 0);
+    assert_eq!(float_to_i32(f64::INFINITY), 0);
     assert_eq!(float_to_i32(-1e20), i32::MIN);
     assert_eq!(float_to_i32(1e20), i32::MAX);
-    assert_eq!(float_to_u16(f32::NAN), 0);
+    assert_eq!(float_to_u16(f64::NAN), 0);
     assert_eq!(float_to_u16(-5.0), 0);
     assert_eq!(float_to_u16(1e10), u16::MAX);
     assert_eq!(float_to_u16(42.4), 42);

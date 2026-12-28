@@ -23,8 +23,8 @@ use crate::spec_file::n42::helpers::{
     get_n42_xmlns, parse_istream_f64, pcf_tag_val_from_remark, trim_xml_ws, xml_value_to_flt,
 };
 use crate::string_algo::{
-    icontains, iends_with, iequals_ascii, ireplace_all, istarts_with, parse_float, parse_int,
-    sequences_to_brief_string, split, split_to_floats_bytes, split_to_floats_delim,
+    icontains, iends_with, iequals_ascii, ireplace_all, istarts_with, parse_double, parse_int,
+    sequences_to_brief_string, split, split_to_doubles_bytes, split_to_doubles_delim,
     split_to_ints_bytes, to_lower_ascii, to_lower_ascii_copy, trim, trim_copy,
 };
 use crate::xml_dom::{XmlElem, XmlNode};
@@ -176,7 +176,7 @@ fn find_detector_attribute<'a, N: XmlElem<'a>>(spectrum: N, ancestors: &[N]) -> 
     spectrum.first_attr("Sensor")
 }
 
-fn speed_from_node<'a, N: XmlElem<'a>>(speed_node: Option<N>) -> Result<f32> {
+fn speed_from_node<'a, N: XmlElem<'a>>(speed_node: Option<N>) -> Result<f64> {
     let Some(node) = speed_node else {
         return Err(SpecUtilsError::SpecFile(
             "speed_from_node(...): NULL <Speed> node".to_owned(),
@@ -188,7 +188,7 @@ fn speed_from_node<'a, N: XmlElem<'a>>(speed_node: Option<N>) -> Result<f32> {
             "speed_from_node(...): NULL <Speed> node".to_owned(),
         ));
     }
-    let speed = parse_float(val_str).ok_or_else(|| {
+    let speed = parse_double(val_str).ok_or_else(|| {
         SpecUtilsError::SpecFile(format!("Unable to convert '{val_str}' to a float"))
     })?;
     if speed < 1.0e-8 {
@@ -216,7 +216,7 @@ type InlineCalKey<'a> = (&'a str, &'a str, &'a str, &'a str, &'a str, &'a str, u
 
 #[derive(Default)]
 struct WorkerScratch<'a> {
-    raw_floats: Vec<f32>,
+    raw_floats: Vec<f64>,
     /// Keyed by `(coeff_val, subeqn, model, form, units, det_name, nchannels)`.
     inline_cals: Vec<(InlineCalKey<'a>, Arc<EnergyCalibration>)>,
 }
@@ -231,8 +231,8 @@ struct SpectrumCalResult {
 pub(crate) struct N42CalibrationCache2006 {
     cal_map: RwLock<BTreeMap<CalibKey, BTreeMap<usize, Arc<EnergyCalibration>>>>,
     id_fast_cache: RwLock<BTreeMap<(String, String, usize), Arc<EnergyCalibration>>>,
-    det_to_devpair: BTreeMap<String, Vec<(f32, f32)>>,
-    id_cal_raw: BTreeMap<String, (EnergyCalType, Vec<f32>)>,
+    det_to_devpair: BTreeMap<String, Vec<(f64, f64)>>,
+    id_cal_raw: BTreeMap<String, (EnergyCalType, Vec<f64>)>,
     detname_to_cal: BTreeMap<String, BTreeMap<usize, Arc<EnergyCalibration>>>,
 }
 
@@ -303,12 +303,12 @@ impl N42CalibrationCache2006 {
                 let Some(det_name) = nl_corr_node.first_attr("Detector") else {
                     continue;
                 };
-                let mut dev_pairs: Vec<(f32, f32)> = Vec::new();
+                let mut dev_pairs: Vec<(f64, f64)> = Vec::new();
                 for dev_node in children_twins_nso(nl_corr_node, "Deviation", &xmlns) {
                     let s = trim_xml_ws(dev_node.value());
                     if !s.is_empty() {
                         let mut pair = Vec::new();
-                        let ok = split_to_floats_bytes(s.as_bytes(), &mut pair, 4);
+                        let ok = split_to_doubles_bytes(s.as_bytes(), &mut pair, 4);
                         if ok && pair.len() == 2 {
                             dev_pairs.push((pair[0], pair[1]));
                         }
@@ -393,7 +393,7 @@ impl N42CalibrationCache2006 {
         cal_parent: Option<N>,
         doc_root: Option<N>,
         coefficients_index: usize,
-    ) -> Option<(EnergyCalType, Vec<f32>)> {
+    ) -> Option<(EnergyCalType, Vec<f64>)> {
         let xmlns = get_n42_xmlns(Some(calibration_node), cal_parent, doc_root);
 
         if let Some(type_att) = calibration_node.first_attr("Type")
@@ -403,7 +403,7 @@ impl N42CalibrationCache2006 {
             return None;
         }
 
-        let mut units = 1.0_f32;
+        let mut units = 1.0_f64;
         if let Some(unitstr) = calibration_node.first_attr("EnergyUnits") {
             if unitstr == "eV" {
                 units = 0.001;
@@ -419,11 +419,11 @@ impl N42CalibrationCache2006 {
             let mut coefs = Vec::new();
             let coeff_val = trim_xml_ws(coeff_node.value());
             if !coeff_val.is_empty() {
-                split_to_floats_bytes(coeff_val.as_bytes(), &mut coefs, SM_MAX_CHANNELS + 1);
+                split_to_doubles_bytes(coeff_val.as_bytes(), &mut coefs, SM_MAX_CHANNELS + 1);
             } else if let Some(subeqn) = coeff_node.first_attr("Subequation")
                 && !subeqn.is_empty()
             {
-                split_to_floats_bytes(subeqn.as_bytes(), &mut coefs, SM_MAX_CHANNELS + 1);
+                split_to_doubles_bytes(subeqn.as_bytes(), &mut coefs, SM_MAX_CHANNELS + 1);
             }
 
             while coefs.last() == Some(&0.0) {
@@ -461,9 +461,9 @@ impl N42CalibrationCache2006 {
                 && coefs.len() > 1
                 && coefs[0].abs() < 300.0
             {
-                if f64::from(coefs[1]) < 100.0 {
+                if coefs[1] < 100.0 {
                     cal_type = EnergyCalType::Polynomial;
-                } else if f64::from(coefs[1]) > 1000.0 {
+                } else if coefs[1] > 1000.0 {
                     cal_type = EnergyCalType::FullRangeFraction;
                 }
             }
@@ -480,12 +480,12 @@ impl N42CalibrationCache2006 {
         }
 
         let array_node = calibration_node.first_node_nso("ArrayXY", &xmlns, true)?;
-        let mut points: Vec<(f32, f32)> = Vec::new();
+        let mut points: Vec<(f64, f64)> = Vec::new();
         for point_node in children_twins_nso(array_node, "PointXY", &xmlns) {
             let x_node = point_node.first_node_nso("X", &xmlns, true);
             let y_node = point_node.first_node_nso("Y", &xmlns, true);
-            let mut xval = 0.0_f32;
-            let mut yval = 0.0_f32;
+            let mut xval = 0.0_f64;
+            let mut yval = 0.0_f64;
             if xml_value_to_flt(x_node, &mut xval) && xml_value_to_flt(y_node, &mut yval) {
                 points.push((xval, yval));
             }
@@ -500,13 +500,13 @@ impl N42CalibrationCache2006 {
                 vec![0.0, points[0].1 * units],
             ));
         } else if npoints > 6 {
-            let mut increasing_bin = points[0].0.abs() < f32::EPSILON
-                || (f64::from(points[1].0) - 1.0).abs() < f64::from(f32::EPSILON);
+            let mut increasing_bin = points[0].0.abs() < f64::EPSILON
+                || (points[1].0 - 1.0).abs() < f64::EPSILON;
             for i in 1..npoints {
                 if !increasing_bin {
                     break;
                 }
-                increasing_bin = (points[i].0 - points[i - 1].0 - 1.0).abs() < f32::EPSILON
+                increasing_bin = (points[i].0 - points[i - 1].0 - 1.0).abs() < f64::EPSILON
                     && points[i].1 >= points[i - 1].1;
             }
             if increasing_bin {
@@ -1042,8 +1042,8 @@ fn decode_2006_n42_spectrum_node<'a, N: XmlElem<'a>>(
     };
 
     let mut precomputed_sum: Option<f64> = None;
-    let contents: Vec<f32> = if compressed_zeros {
-        split_to_floats_delim(
+    let contents: Vec<f64> = if compressed_zeros {
+        split_to_doubles_delim(
             trim_xml_ws(channel_data_node.value()),
             &mut scratch.raw_floats,
             " ,\r\n\t",
@@ -1060,7 +1060,7 @@ fn decode_2006_n42_spectrum_node<'a, N: XmlElem<'a>>(
         expanded
     } else {
         let mut v = Vec::new();
-        split_to_floats_delim(
+        split_to_doubles_delim(
             trim_xml_ws(channel_data_node.value()),
             &mut v,
             " ,\r\n\t",
@@ -1109,7 +1109,7 @@ fn decode_2006_n42_spectrum_node<'a, N: XmlElem<'a>>(
         let nchan = contents.len();
         meas.contained_neutron = false;
         meas.gamma_count_sum =
-            precomputed_sum.unwrap_or_else(|| contents.iter().map(|&x| f64::from(x)).sum());
+            precomputed_sum.unwrap_or_else(|| contents.iter().copied().sum());
         meas.gamma_counts = Some(Arc::new(contents));
 
         if nchan > 1 {
@@ -1147,7 +1147,7 @@ fn decode_2006_n42_spectrum_node<'a, N: XmlElem<'a>>(
         }
         for (i, &v) in contents.iter().enumerate() {
             meas.neutron_counts[i] += v;
-            meas.neutron_counts_sum += f64::from(v);
+            meas.neutron_counts_sum += v;
         }
     }
 
@@ -1284,7 +1284,7 @@ fn set_n42_2006_detector_data_node_info<'a, N: XmlElem<'a>>(
         )
     });
 
-    let speed = speed_from_node(speed_node).unwrap_or(f32::NAN);
+    let speed = speed_from_node(speed_node).unwrap_or(f64::NAN);
     let occupied = parse_occupancy_status(occupancy_node);
 
     let mut speed_loc: Option<Arc<LocationState>> = None;
@@ -1363,7 +1363,7 @@ impl Measurement {
                     .first_attr("Units")
                     .filter(|s| !s.is_empty())
                     .ok_or_else(|| SpecUtilsError::SpecFile("No units for dose".to_owned()))?;
-                let mut dose_rate = 0.0_f32;
+                let mut dose_rate = 0.0_f64;
                 if xml_value_to_flt(Some(dose_node), &mut dose_rate) {
                     let factor = dose_units_usv_per_h(units_str.as_bytes()).or_else(|e| {
                         // Fallback if XML entity &#xB5; was unescaped to UTF-8 µ before "rem"
@@ -1413,7 +1413,7 @@ impl Measurement {
                         "Neutron count rate not in CPS".to_owned(),
                     ));
                 }
-                let mut countrate = 0.0_f32;
+                let mut countrate = 0.0_f64;
                 if !xml_value_to_flt(Some(cn), &mut countrate) {
                     return Err(SpecUtilsError::SpecFile(
                         "Neutron count rate is non-numeric".to_owned(),
@@ -1421,11 +1421,11 @@ impl Measurement {
                 }
 
                 self.neutron_live_time = realtime;
-                self.neutron_counts_sum = f64::from(countrate * realtime);
+                self.neutron_counts_sum = countrate * realtime;
                 self.neutron_counts = vec![countrate * realtime];
                 self.contained_neutron = true;
 
-                if self.real_time > f32::EPSILON
+                if self.real_time > f64::EPSILON
                     && (self.real_time - realtime).abs() > 0.1 * self.live_time
                 {
                     let msg =
@@ -1480,9 +1480,9 @@ impl Measurement {
                 self.neutron_live_time = 0.0;
             }
 
-            let mut neut_counts = 0.0_f32;
+            let mut neut_counts = 0.0_f64;
             if xml_value_to_flt(Some(counts_node), &mut neut_counts) {
-                self.neutron_counts_sum += f64::from(neut_counts);
+                self.neutron_counts_sum += neut_counts;
                 if self.neutron_counts.is_empty() {
                     self.neutron_counts.push(neut_counts);
                 } else if self.neutron_counts.len() == 1 {
@@ -1556,7 +1556,7 @@ impl Measurement {
                 "m->totalNeutronCounts > 0.0001".to_owned(),
             ));
         }
-        let nprev: f32 = self.neutron_counts.iter().copied().sum();
+        let nprev: f64 = self.neutron_counts.iter().copied().sum();
         if nprev > 0.0001 {
             return Err(SpecUtilsError::SpecFile("nprev > 0.0001".to_owned()));
         }
@@ -1566,13 +1566,13 @@ impl Measurement {
         self.neutron_live_time = 0.0;
 
         if let Some(node) = gross_count_meas.first_node_nso("GrossCounts", &xmlns, true) {
-            if split_to_floats_bytes(
+            if split_to_doubles_bytes(
                 trim_xml_ws(node.value()).as_bytes(),
                 &mut self.neutron_counts,
                 4096,
             ) {
-                let sum: f32 = self.neutron_counts.iter().copied().sum();
-                self.neutron_counts_sum = f64::from(sum);
+                let sum: f64 = self.neutron_counts.iter().copied().sum();
+                self.neutron_counts_sum = sum;
             } else {
                 self.neutron_counts_sum = 0.0;
             }
@@ -1816,7 +1816,7 @@ impl SpecFile {
             }
         }
 
-        let mut speed = f32::NAN;
+        let mut speed = f64::NAN;
         for &idx in measurement_indices {
             if let Some(m) = self.measurements.get(idx)
                 && let Some(loc) = &m.location
@@ -2077,13 +2077,13 @@ impl SpecFile {
                                         && det_attrib.is_some_and(|a| iequals_ascii(a, "Neutron"))
                                         && let Some(brn) = backrate_node
                                     {
-                                        let mut rate = 0.0_f32;
+                                        let mut rate = 0.0_f64;
                                         if xml_value_to_flt(Some(brn), &mut rate) {
                                             let back = &mut decoded[other_idx].1;
                                             rate *= back.real_time;
                                             back.contained_neutron = true;
                                             back.neutron_counts = vec![rate];
-                                            back.neutron_counts_sum = f64::from(rate);
+                                            back.neutron_counts_sum = rate;
                                         }
                                     }
                                 }
@@ -2441,7 +2441,7 @@ impl SpecFile {
                             == SourceType::IntrinsicActivity;
 
                         let mut best_gam_idx: Option<usize> = None;
-                        let mut best_rt_diff = f32::MAX;
+                        let mut best_rt_diff = f64::MAX;
 
                         for (gi, (_, gam)) in measurements_this_node.iter().enumerate() {
                             if gi == ni || remove_flags[gi] || gam.contained_neutron {
@@ -2471,7 +2471,7 @@ impl SpecFile {
                             }
 
                             let rt_diff = (neut_rt - gam.real_time).abs();
-                            let rt_tol = 1.0_f32.max(0.05 * neut_rt.abs().max(gam.real_time.abs()));
+                            let rt_tol = 1.0_f64.max(0.05 * neut_rt.abs().max(gam.real_time.abs()));
                             if neut_rt > 0.0 && rt_diff > rt_tol {
                                 continue;
                             }
@@ -2599,8 +2599,8 @@ impl SpecFile {
                         else {
                             continue;
                         };
-                        let lowerbins: Vec<f32> = oldcounts[..num_lower_bins].to_vec();
-                        let upperbins: Vec<f32> = oldcounts[num_lower_bins..].to_vec();
+                        let lowerbins: Vec<f64> = oldcounts[..num_lower_bins].to_vec();
+                        let upperbins: Vec<f64> = oldcounts[num_lower_bins..].to_vec();
                         let upper_len = upperbins.len();
 
                         let mut newmeas = measurements_this_node[pos].1.clone();
@@ -2608,10 +2608,10 @@ impl SpecFile {
 
                         {
                             let meas = &mut measurements_this_node[pos].1;
-                            meas.gamma_count_sum = lowerbins.iter().map(|&a| f64::from(a)).sum();
+                            meas.gamma_count_sum = lowerbins.iter().copied().sum();
                             meas.gamma_counts = Some(Arc::new(lowerbins));
                         }
-                        newmeas.gamma_count_sum = upperbins.iter().map(|&a| f64::from(a)).sum();
+                        newmeas.gamma_count_sum = upperbins.iter().copied().sum();
                         newmeas.gamma_counts = Some(Arc::new(upperbins));
 
                         let mut lower_err = String::new();
@@ -2666,7 +2666,7 @@ impl SpecFile {
                             else {
                                 return String::new();
                             };
-                            let e = f64::from(energy);
+                            let e = energy;
                             let mut newname = if e > 4000.0 {
                                 format!("{:.6}", (e / 1000.0).round())
                             } else {
@@ -2749,8 +2749,8 @@ impl SpecFile {
                             let inner = &measurements_this_node[pos_j].1;
                             if inner.detector_name == det_i
                                 && inner.start_time == start_i
-                                && (f64::from(inner.real_time) - f64::from(rt_i)).abs() < 0.001
-                                && (f64::from(inner.live_time) - f64::from(lt_i)).abs() < 0.001
+                                && (inner.real_time - rt_i).abs() < 0.001
+                                && (inner.live_time - lt_i).abs() < 0.001
                             {
                                 samenames.push((pos_j, spec_j));
                             }
@@ -3036,7 +3036,7 @@ impl SpecFile {
                         }
                     }
 
-                    let mut counts = 0.0_f32;
+                    let mut counts = 0.0_f64;
                     let ok = if has_counts {
                         xml_value_to_flt(counts_node, &mut counts)
                     } else {
@@ -3073,7 +3073,7 @@ impl SpecFile {
                         let m_ref = &self.measurements[idx];
                         if m_ref.contained_neutron
                             || m_ref.start_time != start_time
-                            || (f64::from(realtimesec) - f64::from(m_ref.real_time)).abs() >= 1.0
+                            || (realtimesec - m_ref.real_time).abs() >= 1.0
                         {
                             continue;
                         }
@@ -3081,7 +3081,7 @@ impl SpecFile {
                         have_used_neut_meas = true;
                         m.contained_neutron = true;
                         m.neutron_counts = vec![counts];
-                        m.neutron_counts_sum = f64::from(counts);
+                        m.neutron_counts_sum = counts;
                         if realtimesec > 0.0 {
                             m.neutron_live_time = realtimesec;
                         }
@@ -3131,7 +3131,7 @@ impl SpecFile {
                     for f in &mut m.neutron_counts {
                         *f *= lt;
                     }
-                    m.neutron_counts_sum *= f64::from(lt);
+                    m.neutron_counts_sum *= lt;
                 }
                 let has_gamma = m.gamma_counts.is_some();
                 if let Some(gc_arc) = &mut m.gamma_counts {
@@ -3139,7 +3139,7 @@ impl SpecFile {
                     m.gamma_count_sum = 0.0;
                     for f in gc.iter_mut() {
                         *f *= lt;
-                        m.gamma_count_sum += f64::from(*f);
+                        m.gamma_count_sum += *f;
                     }
                 }
                 if has_gamma || m.contained_neutron {

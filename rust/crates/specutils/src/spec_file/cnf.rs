@@ -62,9 +62,9 @@ impl SpecFile {
         if let Ok(start_time) = reader.get_acquisition_time() {
             meas.start_time = start_time;
             if let Ok(rt) = reader.get_real_time() {
-                meas.real_time = rt;
+                meas.real_time = f64::from(rt);
                 if let Ok(lt) = reader.get_live_time() {
-                    meas.live_time = lt;
+                    meas.live_time = f64::from(lt);
                 }
             }
         }
@@ -72,7 +72,11 @@ impl SpecFile {
         meas.sample_number = 1;
 
         // Energy calibration and spectrum (both required)
-        let cal_coefs = reader.get_energy_calibration()?.to_vec();
+        let cal_coefs: Vec<f64> = reader
+            .get_energy_calibration()?
+            .iter()
+            .map(|&v| f64::from(v))
+            .collect();
         let spec = reader.get_spectrum()?.to_vec();
         let num_channels = spec.len();
 
@@ -104,7 +108,7 @@ impl SpecFile {
                     if i > 0 {
                         cal.push_str(", ");
                     }
-                    cal.push_str(&print_compact(f64::from(v), 5));
+                    cal.push_str(&print_compact(v, 5));
                 }
                 self.parse_warnings.push(format!(
                     "Energy calibration given in the file is unreasonable: {cal}"
@@ -197,11 +201,11 @@ impl SpecFile {
             }
         }
 
-        // Convert u32 channel counts to f32
+        // Convert u32 channel counts to f64
         let mut channel_data = Vec::with_capacity(num_channels);
         for &cnt in &spec {
-            let val = cnt as f32;
-            meas.gamma_count_sum += f64::from(val);
+            let val = f64::from(cnt);
+            meas.gamma_count_sum += val;
             channel_data.push(val);
         }
         meas.gamma_counts = Some(Arc::new(channel_data));
@@ -212,8 +216,8 @@ impl SpecFile {
         {
             let mut new_det_ana = DetectorAnalysis::new();
             for nuc in cam_results {
-                let activity = (nuc.activity * 37_000.0) as f32;
-                if f64::from(activity) > 1e-6 {
+                let activity = nuc.activity * 37_000.0;
+                if activity > 1e-6 {
                     let mut result = DetectorAnalysisResult::new();
                     result.activity = activity;
                     result.nuclide = trim_copy(&cnf_text_to_utf8(&nuc.name));
@@ -232,7 +236,7 @@ impl SpecFile {
                 && let Some(existing_loc) = meas.location_state()
             {
                 let mut loc = (**existing_loc).clone();
-                loc.speed = gps.speed as f32;
+                loc.speed = gps.speed;
                 meas.location = Some(Arc::new(loc));
             }
         }
@@ -519,7 +523,8 @@ impl SpecFile {
             if omit_energy_cal {
                 cam_obj.add_energy_calibration(&[])?;
             } else {
-                cam_obj.add_energy_calibration(&energy_cal_coeffs)?;
+                let cal_f32: Vec<f32> = energy_cal_coeffs.iter().map(|&c| c as f32).collect();
+                cam_obj.add_energy_calibration(&cal_f32)?;
             }
 
             if let Some(extras) = genie_extras {
@@ -563,24 +568,29 @@ impl SpecFile {
             if !is_special(start_time) {
                 cam_obj.add_acquisition_time(start_time)?;
             }
-            cam_obj.add_live_time(summed.live_time())?;
-            cam_obj.add_real_time(summed.real_time())?;
+            cam_obj.add_live_time(summed.live_time() as f32)?;
+            cam_obj.add_real_time(summed.real_time() as f32)?;
 
             if summed.has_gps_info() {
                 if !is_special(summed.position_time()) {
                     cam_obj.add_gps_data_with_time(
                         summed.latitude(),
                         summed.longitude(),
-                        summed.speed(),
+                        summed.speed() as f32,
                         summed.position_time(),
                     )?;
                 } else {
-                    cam_obj.add_gps_data(summed.latitude(), summed.longitude(), summed.speed())?;
+                    cam_obj.add_gps_data(
+                        summed.latitude(),
+                        summed.longitude(),
+                        summed.speed() as f32,
+                    )?;
                 }
             }
 
             if !omit_spectrum {
-                cam_obj.add_spectrum_f32(gamma_counts)?;
+                let counts_f32: Vec<f32> = gamma_counts.iter().map(|&c| c as f32).collect();
+                cam_obj.add_spectrum_f32(&counts_f32)?;
             }
 
             let cnf_file = cam_obj.create_cam_file()?;
@@ -611,7 +621,7 @@ mod tests {
     fn cnf_specfile_roundtrip_and_rewind() -> Result<()> {
         let mut sf = SpecFile::new();
         let mut meas = Measurement::new();
-        let counts: Vec<f32> = (0..1024).map(|i| (i % 100) as f32).collect();
+        let counts: Vec<f64> = (0..1024).map(|i| (i % 100) as f64).collect();
         meas.set_gamma_counts(Some(Arc::new(counts.clone())), 120.5, 125.25);
 
         let mut cal = EnergyCalibration::new();
@@ -692,7 +702,7 @@ mod tests {
     fn cnf_write_with_extras_and_nlb_omit_spectrum() -> Result<()> {
         let mut sf = SpecFile::new();
         let mut meas = Measurement::new();
-        meas.set_gamma_counts(Some(Arc::new(vec![5.0_f32; 512])), 60.0, 62.0);
+        meas.set_gamma_counts(Some(Arc::new(vec![5.0_f64; 512])), 60.0, 62.0);
         let mut cal = EnergyCalibration::new();
         cal.set_polynomial(512, &[0.0, 3.0], &[])?;
         meas.set_energy_calibration(Arc::new(cal))?;

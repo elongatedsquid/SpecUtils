@@ -15,7 +15,7 @@ use crate::energy_calibration::{EnergyCalibration, SM_MAX_CHANNELS, SM_MIN_CHANN
 use crate::spec_file::SpecFile;
 use crate::spec_file::enums::{DetectorType, OccupancyStatus, SourceType, cleanup_flags};
 use crate::spec_file::measurement::Measurement;
-use crate::string_algo::{parse_float, parse_int, split_to_floats_bytes};
+use crate::string_algo::{parse_double, parse_int, split_to_doubles_bytes};
 use crate::xml_dom::{XmlNode, unescape_xml};
 use crate::{Result, SpecUtilsError};
 
@@ -234,7 +234,7 @@ fn get_or_create_scan_energy_cal(
     let mut cal = EnergyCalibration::new();
     if nchannel == 9 {
         let edges = vec![
-            0.0_f32, 109.0, 167.6, 284.8, 519.1, 987.9, 1163.7, 1456.6, 2862.9, 3027.0,
+            0.0_f64, 109.0, 167.6, 284.8, 519.1, 987.9, 1163.7, 1456.6, 2862.9, 3027.0,
         ];
         cal.set_lower_channel_energy(9, edges)?;
     } else if nchannel >= SM_MIN_CHANNELS {
@@ -243,7 +243,7 @@ fn get_or_create_scan_energy_cal(
                 "Too many channels in ScanData XML".to_owned(),
             ));
         }
-        cal.set_default_polynomial(nchannel, &[0.0_f32, 3000.0_f32 / (nchannel as f32)], &[])?;
+        cal.set_default_polynomial(nchannel, &[0.0_f64, 3000.0_f64 / (nchannel as f64)], &[])?;
     }
 
     let shared = Arc::new(cal);
@@ -339,20 +339,20 @@ impl SpecFile {
 
             let mut gamma_counts = Vec::new();
             for gb in segment_results.children_named("GammaBackground") {
-                let val = parse_float(&gb.value).ok_or_else(|| {
+                let val = parse_double(&gb.value).ok_or_else(|| {
                     SpecUtilsError::SpecFile("Failed to parse GammaBackground float".to_owned())
                 })?;
                 gamma_counts.push(val);
             }
 
-            let mut neutron_counts: Vec<f32> = Vec::new();
+            let mut neutron_counts: Vec<f64> = Vec::new();
             for i in 1..=4usize {
                 let name = format!("NeutronBackground{i}");
                 if let Some(el) = segment_results.first_node(&name) {
                     if neutron_counts.len() < i {
-                        neutron_counts.resize(i, 0.0_f32);
+                        neutron_counts.resize(i, 0.0_f64);
                     }
-                    let val = parse_float(&el.value).ok_or_else(|| {
+                    let val = parse_double(&el.value).ok_or_else(|| {
                         SpecUtilsError::SpecFile(
                             "Failed to parse NeutronBackground float".to_owned(),
                         )
@@ -375,15 +375,15 @@ impl SpecFile {
                 meas.energy_calibration =
                     get_or_create_scan_energy_cal(&mut energy_cals, gamma_counts.len())?;
                 meas.contained_neutron = false;
-                meas.gamma_count_sum = gamma_counts.iter().map(|&v| f64::from(v)).sum();
+                meas.gamma_count_sum = gamma_counts.iter().copied().sum();
                 meas.gamma_counts = Some(Arc::new(gamma_counts));
                 meas.start_time =
                     time_from_string(time_str.to_owned(), DateParseEndianType::MiddleEndianFirst);
                 meas.source_type = SourceType::Background;
                 meas.occupied = OccupancyStatus::NotOccupied;
                 meas.sample_number = 0;
-                meas.live_time = 1.0_f32;
-                meas.real_time = 1.0_f32;
+                meas.live_time = 1.0_f64;
+                meas.real_time = 1.0_f64;
                 self.measurements.push(Arc::new(meas));
             }
 
@@ -391,15 +391,15 @@ impl SpecFile {
                 let mut meas = Measurement::new();
                 meas.detector_name = format!("{}N", rsp_name(rsp_id_str));
                 meas.contained_neutron = true;
-                meas.neutron_counts_sum = neutron_counts.iter().map(|&v| f64::from(v)).sum();
+                meas.neutron_counts_sum = neutron_counts.iter().copied().sum();
                 meas.neutron_counts = neutron_counts;
                 meas.start_time =
                     time_from_string(time_str.to_owned(), DateParseEndianType::MiddleEndianFirst);
                 meas.source_type = SourceType::Background;
                 meas.occupied = OccupancyStatus::NotOccupied;
                 meas.sample_number = 0;
-                meas.live_time = 1.0_f32;
-                meas.real_time = 1.0_f32;
+                meas.live_time = 1.0_f64;
+                meas.real_time = 1.0_f64;
                 self.measurements.push(Arc::new(meas));
             }
         }
@@ -414,7 +414,7 @@ impl SpecFile {
 
                 let mut gamma_counts = Vec::new();
                 for gd in item.children_named("GammaData") {
-                    let val = parse_float(&gd.value).ok_or_else(|| {
+                    let val = parse_double(&gd.value).ok_or_else(|| {
                         SpecUtilsError::SpecFile("Failed to parse GammaData float".to_owned())
                     })?;
                     gamma_counts.push(val);
@@ -422,7 +422,7 @@ impl SpecFile {
 
                 let mut neutron_counts = Vec::new();
                 for nd in item.children_named("NeutronData") {
-                    let val = parse_float(&nd.value).ok_or_else(|| {
+                    let val = parse_double(&nd.value).ok_or_else(|| {
                         SpecUtilsError::SpecFile("Failed to parse NeutronData float".to_owned())
                     })?;
                     neutron_counts.push(val);
@@ -438,7 +438,7 @@ impl SpecFile {
                     meas.energy_calibration =
                         get_or_create_scan_energy_cal(&mut energy_cals, gamma_counts.len())?;
                     meas.contained_neutron = false;
-                    meas.gamma_count_sum = gamma_counts.iter().map(|&v| f64::from(v)).sum();
+                    meas.gamma_count_sum = gamma_counts.iter().copied().sum();
                     meas.gamma_counts = Some(Arc::new(gamma_counts));
                     meas.start_time = time_from_string(
                         time_str.to_owned(),
@@ -447,8 +447,8 @@ impl SpecFile {
                     meas.source_type = SourceType::Foreground;
                     meas.occupied = OccupancyStatus::Occupied;
                     meas.sample_number = sample_num;
-                    meas.live_time = 0.1_f32;
-                    meas.real_time = 0.1_f32;
+                    meas.live_time = 0.1_f64;
+                    meas.real_time = 0.1_f64;
                     self.measurements.push(Arc::new(meas));
                 }
 
@@ -456,7 +456,7 @@ impl SpecFile {
                     let mut meas = Measurement::new();
                     meas.detector_name = format!("{}N", rsp_name(&rsp_id_str));
                     meas.contained_neutron = true;
-                    meas.neutron_counts_sum = neutron_counts.iter().map(|&v| f64::from(v)).sum();
+                    meas.neutron_counts_sum = neutron_counts.iter().copied().sum();
                     meas.neutron_counts = neutron_counts;
                     meas.start_time = time_from_string(
                         time_str.to_owned(),
@@ -465,8 +465,8 @@ impl SpecFile {
                     meas.source_type = SourceType::Foreground;
                     meas.occupied = OccupancyStatus::Occupied;
                     meas.sample_number = sample_num;
-                    meas.live_time = 0.1_f32;
-                    meas.real_time = 0.1_f32;
+                    meas.live_time = 0.1_f64;
+                    meas.real_time = 0.1_f64;
                     self.measurements.push(Arc::new(meas));
                 }
             }
@@ -599,7 +599,7 @@ impl SpecFile {
         let mut warnings = Vec::new();
         let mut remarks = Vec::new();
         let mut counts = Vec::new();
-        if !split_to_floats_bytes(data_node.value.as_bytes(), &mut counts, SM_MAX_CHANNELS + 1) {
+        if !split_to_doubles_bytes(data_node.value.as_bytes(), &mut counts, SM_MAX_CHANNELS + 1) {
             warnings.push("May not have read in all channel counts.".to_owned());
         }
 
@@ -607,22 +607,22 @@ impl SpecFile {
             return Err(SpecUtilsError::SpecFile("No channel counts".to_owned()));
         }
 
-        let mut live_time = 0.0_f32;
+        let mut live_time = 0.0_f64;
         if let Some(lt) = spectrum_node
             .first_inode("ELT")
             .filter(|n| !n.value.is_empty())
-            .and_then(|n| parse_float(&n.value))
+            .and_then(|n| parse_double(&n.value))
         {
             live_time = lt;
         } else {
             warnings.push("Unable to parse live time.".to_owned());
         }
 
-        let mut real_time = 0.0_f32;
+        let mut real_time = 0.0_f64;
         if let Some(rt) = spectrum_node
             .first_inode("ERT")
             .filter(|n| !n.value.is_empty())
-            .and_then(|n| parse_float(&n.value))
+            .and_then(|n| parse_double(&n.value))
         {
             real_time = rt;
         } else {
@@ -678,7 +678,7 @@ impl SpecFile {
             }
         }
 
-        let gamma_sum: f64 = counts.iter().map(|&v| f64::from(v)).sum();
+        let gamma_sum: f64 = counts.iter().copied().sum();
         let mut meas = Measurement::new();
         meas.gamma_counts = Some(Arc::new(counts));
         meas.start_time = start_time;

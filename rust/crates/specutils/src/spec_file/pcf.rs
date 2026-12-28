@@ -249,12 +249,12 @@ impl SpecFile {
     /// `lower_channel_energies` is `Some(...)` only when all calibrated spectra share a compatible
     /// [`EnergyCalType::LowerChannelEdge`] calibration.
     // Ported from: src/SpecFile_pcf.cpp:SpecFile::pcf_file_channel_info
-    pub fn pcf_file_channel_info(&self) -> (usize, Option<Arc<Vec<f32>>>) {
+    pub fn pcf_file_channel_info(&self) -> (usize, Option<Arc<Vec<f64>>>) {
         let mut nchannel: usize = 0;
-        let mut lower_channel_energies: Option<Arc<Vec<f32>>> = None;
+        let mut lower_channel_energies: Option<Arc<Vec<f64>>> = None;
 
         let mut use_lower_channel = true;
-        let mut lower_e_bin: Option<Arc<Vec<f32>>> = None;
+        let mut lower_e_bin: Option<Arc<Vec<f64>>> = None;
         let mut nchannel_uncal: usize = 0;
 
         for meas in &self.measurements {
@@ -286,7 +286,7 @@ impl SpecFile {
                             continue;
                         }
                         for (&lhs, &rhs) in prev.iter().zip(these_energies.iter()) {
-                            if (lhs - rhs).abs() > f32::EPSILON.max(0.001_f32 * lhs) {
+                            if (lhs - rhs).abs() > f64::EPSILON.max(0.001_f64 * lhs) {
                                 use_lower_channel = false;
                                 lower_e_bin = None;
                                 break;
@@ -313,7 +313,7 @@ impl SpecFile {
             if bin_ref.len() == nchannel {
                 lower_channel_energies = Some(bin_ref);
             } else {
-                let mut binning = vec![0.0_f32; nchannel];
+                let mut binning = vec![0.0_f64; nchannel];
                 if bin_ref.len() >= nchannel {
                     binning.copy_from_slice(&bin_ref[..nchannel]);
                 } else {
@@ -322,7 +322,7 @@ impl SpecFile {
                     let last_bin_energy = bin_ref[orig_len - 1];
                     let last_bin_width = bin_ref[orig_len - 1] - bin_ref[orig_len - 2];
                     for (i, slot) in binning.iter_mut().enumerate().skip(orig_len) {
-                        *slot = last_bin_energy + ((1 + i - orig_len) as f32) * last_bin_width;
+                        *slot = last_bin_energy + ((1 + i - orig_len) as f64) * last_bin_width;
                     }
                 }
                 lower_channel_energies = Some(Arc::new(binning));
@@ -344,7 +344,7 @@ impl SpecFile {
     pub fn write_lower_channel_energies_to_pcf<W: Write>(
         &self,
         ostr: &mut W,
-        lower_channel_energies: Option<&[f32]>,
+        lower_channel_energies: Option<&[f64]>,
         nchannel_file: usize,
     ) -> std::io::Result<usize> {
         let Some(energies) = lower_channel_energies else {
@@ -375,8 +375,8 @@ impl SpecFile {
         header.extend_from_slice(&dummy_lt_rt.to_le_bytes()); // real_time
         header.extend_from_slice(&[0u8; 12]); // halflife, molecular_weight, spectrum_multiplier
 
-        let offset = energies[0];
-        let gain = energies[energies.len() - 1] - energies[0];
+        let offset = energies[0] as f32;
+        let gain = (energies[energies.len() - 1] - energies[0]) as f32;
         header.extend_from_slice(&offset.to_le_bytes());
         header.extend_from_slice(&gain.to_le_bytes());
         header.extend_from_slice(&[0u8; 20]); // quadratic, cubic, low_energy, unused, neutron
@@ -386,7 +386,7 @@ impl SpecFile {
         ostr.write_all(&header)?;
 
         for &e in energies {
-            ostr.write_all(&e.to_le_bytes())?;
+            ostr.write_all(&(e as f32).to_le_bytes())?;
         }
 
         if nchannel_file > energies.len() {
@@ -427,7 +427,13 @@ impl SpecFile {
                 {
                     need_compress_pairs = true;
                 }
-                dev_pairs.insert(name.clone(), meas.deviation_pairs().to_vec());
+                dev_pairs.insert(
+                    name.clone(),
+                    meas.deviation_pairs()
+                        .iter()
+                        .map(|&(e, o)| (e as f32, o as f32))
+                        .collect(),
+                );
             }
         }
 
@@ -666,13 +672,13 @@ impl SpecFile {
             {
                 let lat = geo.latitude;
                 let lon = geo.longitude;
-                let elev = f64::from(geo.elevation);
-                let agl = f64::from(geo.elevation_offset);
+                let elev = geo.elevation;
+                let agl = geo.elevation_offset;
                 let heading = loc
                     .orientation
                     .as_ref()
-                    .map_or(f64::NAN, |o| f64::from(o.azimuth));
-                let dose = f64::from(meas.exposure_rate);
+                    .map_or(f64::NAN, |o| o.azimuth);
+                let dose = meas.exposure_rate;
 
                 let mut prefix_str = " Lat,Lon".to_owned();
                 let mut postfix_str = format!(
@@ -801,10 +807,10 @@ impl SpecFile {
                 && !lower_channel_energies.as_ref().is_some_and(|e| e.len() > 7)
             {
                 let energies = calib_coef;
-                let frac_to_energy: Vec<(f32, f32)> = energies
+                let frac_to_energy: Vec<(f64, f64)> = energies
                     .iter()
                     .enumerate()
-                    .map(|(idx, &e)| ((idx as f64 / f64::from(num_channel)) as f32, e))
+                    .map(|(idx, &e)| (idx as f64 / f64::from(num_channel), e))
                     .collect();
 
                 let fitted =
@@ -854,16 +860,16 @@ impl SpecFile {
             rec_header.extend_from_slice(&title_source_description);
             append_fixed_bytes(&mut rec_header, collection_time.as_bytes(), 180 + 23, b' ');
             rec_header.push(character_tag);
-            rec_header.extend_from_slice(&live_time.to_le_bytes());
-            rec_header.extend_from_slice(&true_time.to_le_bytes());
+            rec_header.extend_from_slice(&(live_time as f32).to_le_bytes());
+            rec_header.extend_from_slice(&(true_time as f32).to_le_bytes());
             rec_header.extend_from_slice(&halflife.to_le_bytes());
             rec_header.extend_from_slice(&molecular_weight.to_le_bytes());
             rec_header.extend_from_slice(&spectrum_multiplier.to_le_bytes());
-            rec_header.extend_from_slice(&offset.to_le_bytes());
-            rec_header.extend_from_slice(&gain.to_le_bytes());
-            rec_header.extend_from_slice(&quadratic.to_le_bytes());
-            rec_header.extend_from_slice(&cubic.to_le_bytes());
-            rec_header.extend_from_slice(&low_energy.to_le_bytes());
+            rec_header.extend_from_slice(&(offset as f32).to_le_bytes());
+            rec_header.extend_from_slice(&(gain as f32).to_le_bytes());
+            rec_header.extend_from_slice(&(quadratic as f32).to_le_bytes());
+            rec_header.extend_from_slice(&(cubic as f32).to_le_bytes());
+            rec_header.extend_from_slice(&(low_energy as f32).to_le_bytes());
             rec_header.extend_from_slice(&dummy_float.to_le_bytes());
             rec_header.extend_from_slice(&neutron_counts.to_le_bytes());
             rec_header.extend_from_slice(&num_channel.to_le_bytes());
@@ -874,7 +880,7 @@ impl SpecFile {
             {
                 let mut buf = Vec::with_capacity(gc.len() * 4);
                 for &c in gc.iter() {
-                    buf.extend_from_slice(&c.to_le_bytes());
+                    buf.extend_from_slice(&(c as f32).to_le_bytes());
                 }
                 ostr.write_all(&buf)?;
             }
@@ -1253,8 +1259,10 @@ impl SpecFile {
                 let increasing = channel_data.windows(2).all(|w| w[1] >= w[0]);
                 if increasing && nchan > 2 {
                     let mut cal = EnergyCalibration::new();
+                    let energies_f64: Vec<f64> =
+                        channel_data.iter().map(|&v| f64::from(v)).collect();
                     if cal
-                        .set_lower_channel_energy(channel_data.len() - 1, channel_data)
+                        .set_lower_channel_energy(energies_f64.len() - 1, energies_f64)
                         .is_ok()
                     {
                         lower_channel_energy_cal = Some(Arc::new(cal));
@@ -1263,8 +1271,8 @@ impl SpecFile {
                 }
             }
 
-            meas.live_time = live_time;
-            meas.real_time = true_time;
+            meas.live_time = f64::from(live_time);
+            meas.real_time = f64::from(true_time);
             meas.location = gps_location.clone();
 
             let has_neutrons = f64::from(neutron_counts) > 0.00000001;
@@ -1273,13 +1281,13 @@ impl SpecFile {
             all_contained_neutron = all_contained_neutron && has_neutrons;
 
             meas.gamma_count_sum = channel_data.iter().map(|&f| f64::from(f)).sum();
-            meas.neutron_counts = vec![neutron_counts];
+            meas.neutron_counts = vec![f64::from(neutron_counts)];
             meas.neutron_counts_sum = f64::from(neutron_counts);
 
-            let dx = dx_from_remark(&spectrum_title).map_or(f32::NAN, |v| 10.0 * v);
-            let dy = dy_from_remark(&spectrum_title).map_or(f32::NAN, |v| 10.0 * v);
-            let dz = dz_from_remark(&spectrum_title).map_or(f32::NAN, |v| 10.0 * v);
-            let speed = speed_from_remark(&spectrum_title).unwrap_or(f32::NAN);
+            let dx = dx_from_remark(&spectrum_title).map_or(f64::NAN, |v| 10.0 * v);
+            let dy = dy_from_remark(&spectrum_title).map_or(f64::NAN, |v| 10.0 * v);
+            let dz = dz_from_remark(&spectrum_title).map_or(f64::NAN, |v| 10.0 * v);
+            let speed = speed_from_remark(&spectrum_title).unwrap_or(f64::NAN);
             let distance = distance_from_pcf_title(&spectrum_title);
 
             if !speed.is_nan()
@@ -1397,7 +1405,9 @@ impl SpecFile {
                     .push(meas_idx);
             }
 
-            meas.gamma_counts = Some(Arc::new(channel_data));
+            meas.gamma_counts = Some(Arc::new(
+                channel_data.into_iter().map(f64::from).collect(),
+            ));
             detector_names.insert(meas.detector_name.clone());
             measurements.push(meas);
         }
@@ -1563,7 +1573,12 @@ impl SpecFile {
                     measurements[idx].energy_calibration = Arc::clone(prev);
                 } else {
                     let mut newcal = EnergyCalibration::new();
-                    match newcal.set_full_range_fraction(nchannel, &coefs, dev_pairs) {
+                    let coefs_f64: Vec<f64> = coefs.iter().map(|&c| f64::from(c)).collect();
+                    let dev_f64: Vec<(f64, f64)> = dev_pairs
+                        .iter()
+                        .map(|&(e, o)| (f64::from(e), f64::from(o)))
+                        .collect();
+                    match newcal.set_full_range_fraction(nchannel, &coefs_f64, &dev_f64) {
                         Ok(()) => {
                             let arc_cal = Arc::new(newcal);
                             prev_cals.insert(calinfo, Arc::clone(&arc_cal));
@@ -1641,8 +1656,8 @@ mod tests {
             for (det_idx, (det_name, cal)) in [("Aa1", &cal_a), ("Ba1", &cal_b)].iter().enumerate()
             {
                 let mut m = Measurement::new();
-                let counts: Vec<f32> = (0..128)
-                    .map(|ch| (ch + sample as usize * 10 + det_idx) as f32)
+                let counts: Vec<f64> = (0..128)
+                    .map(|ch| (ch + sample as usize * 10 + det_idx) as f64)
                     .collect();
                 m.set_gamma_counts(Some(Arc::new(counts)), 9.5, 10.0);
                 m.set_neutron_counts(vec![if is_bg { 0.0 } else { 15.0 }], 10.0);
@@ -1701,7 +1716,11 @@ mod tests {
         assert_eq!(m0.detector_name(), "Aa1");
         assert_eq!(m0.pcf_tag(), b'T');
         assert_eq!(m0.source_type(), SourceType::Background);
-        assert_eq!(m0.deviation_pairs(), &[(661.7, 2.5), (1460.8, -1.25)]);
+        assert_eq!(m0.deviation_pairs().len(), 2);
+        assert!((m0.deviation_pairs()[0].0 - 661.7).abs() < 1e-3);
+        assert!((m0.deviation_pairs()[0].1 - 2.5).abs() < 1e-4);
+        assert!((m0.deviation_pairs()[1].0 - 1460.8).abs() < 1e-3);
+        assert!((m0.deviation_pairs()[1].1 - (-1.25)).abs() < 1e-4);
         assert!((m0.speed() - 2.5).abs() < 1e-4);
         assert!((m0.dx() - 100.0).abs() < 1e-3);
         assert!((m0.dy() - 200.0).abs() < 1e-3);
@@ -1725,7 +1744,7 @@ mod tests {
     fn pcf_roundtrip_lower_channel_energies() -> Result<()> {
         let mut energies = Vec::with_capacity(65);
         for i in 0..=64 {
-            energies.push(10.0 + (i as f32) * 20.0 + (i as f32) * (i as f32) * 0.05);
+            energies.push(10.0 + (i as f64) * 20.0 + (i as f64) * (i as f64) * 0.05);
         }
         let mut cal = EnergyCalibration::new();
         cal.set_lower_channel_energy(64, energies.clone())?;
@@ -1733,7 +1752,7 @@ mod tests {
 
         let mut spec = SpecFile::new();
         let mut m = Measurement::new();
-        m.set_gamma_counts(Some(Arc::new(vec![3.0_f32; 64])), 5.0, 6.0);
+        m.set_gamma_counts(Some(Arc::new(vec![3.0_f64; 64])), 5.0, 6.0);
         m.set_energy_calibration(cal)?;
         m.set_title("LowerEdge Foreground");
         m.set_source_type(SourceType::Foreground);
@@ -1779,7 +1798,7 @@ mod tests {
 
         let mut spec = SpecFile::new();
         let mut m = Measurement::new();
-        m.set_gamma_counts(Some(Arc::new(vec![1.0_f32; 64])), 1.0, 1.0);
+        m.set_gamma_counts(Some(Arc::new(vec![1.0_f64; 64])), 1.0, 1.0);
         m.set_energy_calibration(cal)?;
         m.set_detector_name("ac1"); // triggers compressed deviation pairs
         let long_title = format!("{} Det=ac1 OCC=True", "A".repeat(70));

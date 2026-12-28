@@ -66,8 +66,8 @@ impl DetectorAnalysisResult {
             ));
         }
 
-        if f64::from((lhs.activity - rhs.activity).abs())
-            > 0.0001 * f64::from(lhs.activity.abs().max(rhs.activity.abs()))
+        if (lhs.activity - rhs.activity).abs()
+            > 0.0001 * lhs.activity.abs().max(rhs.activity.abs())
         {
             issues.push(format!(
                 "DetectorAnalysisResult activity of LHS ({:.8E}) doesnt match RHS ({:.8E})",
@@ -75,9 +75,9 @@ impl DetectorAnalysisResult {
             ));
         }
 
-        let dist_diff = f64::from((lhs.distance - rhs.distance).abs());
+        let dist_diff = (lhs.distance - rhs.distance).abs();
         if dist_diff > 0.001
-            && dist_diff > 1.0e-5 * f64::from(lhs.distance.abs().max(rhs.distance.abs()))
+            && dist_diff > 1.0e-5 * lhs.distance.abs().max(rhs.distance.abs())
         {
             issues.push(format!(
                 "DetectorAnalysisResult distance of LHS ({:.8E}) doesnt match RHS ({:.8E})",
@@ -85,14 +85,14 @@ impl DetectorAnalysisResult {
             ));
         }
 
-        if f64::from((lhs.dose_rate - rhs.dose_rate).abs()) > 0.001 {
+        if (lhs.dose_rate - rhs.dose_rate).abs() > 0.001 {
             issues.push(format!(
                 "DetectorAnalysisResult dose rate of LHS ({:.8E}) doesnt match RHS ({:.8E})",
                 lhs.dose_rate, rhs.dose_rate
             ));
         }
 
-        if f64::from((lhs.real_time - rhs.real_time).abs()) > 0.001 {
+        if (lhs.real_time - rhs.real_time).abs() > 0.001 {
             issues.push(format!(
                 "DetectorAnalysisResult dose rate of LHS ({:.8E}) doesnt match RHS ({:.8E})",
                 lhs.real_time, rhs.real_time
@@ -200,7 +200,7 @@ impl DetectorAnalysis {
             ));
         }
         if (lhs.analysis_computation_duration - rhs.analysis_computation_duration).abs()
-            > f32::EPSILON
+            > f64::EPSILON
         {
             issues.push(format!(
                 "Analysis duration time for LHS ('{}') doesnt match RHS ('{}')",
@@ -286,16 +286,16 @@ impl Measurement {
     pub fn equal_enough(lhs: &Self, rhs: &Self) -> Result<()> {
         let mut issues = Vec::new();
 
-        let lt_diff = (f64::from(lhs.live_time) - f64::from(rhs.live_time)).abs();
-        if lt_diff > f64::from(lhs.live_time.max(rhs.live_time)) * 1.0e-5 && lt_diff > 1.0e-3 {
+        let lt_diff = (lhs.live_time - rhs.live_time).abs();
+        if lt_diff > lhs.live_time.max(rhs.live_time) * 1.0e-5 && lt_diff > 1.0e-3 {
             issues.push(format!(
                 "Measurement: Live time of LHS ({:.8E}) doesnt match RHS ({:.8E})",
                 lhs.live_time, rhs.live_time
             ));
         }
 
-        let rt_diff = (f64::from(lhs.real_time) - f64::from(rhs.real_time)).abs();
-        if rt_diff > f64::from(lhs.real_time.max(rhs.real_time)) * 1.0e-5 && rt_diff > 1.0e-3 {
+        let rt_diff = (lhs.real_time - rhs.real_time).abs();
+        if rt_diff > lhs.real_time.max(rhs.real_time) * 1.0e-5 && rt_diff > 1.0e-3 {
             issues.push(format!(
                 "Measurement: Real time of LHS ({:.8E}) doesnt match RHS ({:.8E}); diff={rt_diff}",
                 lhs.real_time, rhs.real_time
@@ -468,7 +468,7 @@ impl Measurement {
                 } else {
                     let mut nwarn = 0usize;
                     for (i, (&a, &b)) in lgc.iter().zip(rgc.iter()).enumerate() {
-                        if f64::from((a - b).abs()) > 1.0e-6 * f64::from(a.abs().max(b.abs())) {
+                        if (a - b).abs() > 1.0e-6 * a.abs().max(b.abs()) {
                             nwarn += 1;
                             if nwarn == 5 {
                                 issues.push(
@@ -508,7 +508,7 @@ impl Measurement {
                 .zip(rhs.neutron_counts.iter())
                 .enumerate()
             {
-                if f64::from((a - b).abs()) > 0.0001 * f64::from(a.abs().max(b.abs())) {
+                if (a - b).abs() > 0.0001 * a.abs().max(b.abs()) {
                     issues.push(format!(
                         "Measurement: Counts in neutron channel {i} of LHS ({a:.8E}) doesnt match RHS ({b:.8E})"
                     ));
@@ -543,7 +543,7 @@ impl Measurement {
         let max_dose = lhs.dose_rate.max(rhs.dose_rate);
         if (lhs.dose_rate >= 0.0) != (rhs.dose_rate >= 0.0)
             || (lhs.dose_rate >= 0.0
-                && f64::from((lhs.dose_rate - rhs.dose_rate).abs()) > 1.0e-6 * f64::from(max_dose))
+                && (lhs.dose_rate - rhs.dose_rate).abs() > 1.0e-6 * max_dose)
         {
             issues.push(format!(
                 "Measurement: The dose rate of LHS is {} while RHS is {}",
@@ -553,7 +553,7 @@ impl Measurement {
 
         if (lhs.exposure_rate >= 0.0) != (rhs.exposure_rate >= 0.0)
             || (lhs.exposure_rate >= 0.0
-                && f64::from((lhs.exposure_rate - rhs.exposure_rate).abs()) > 1.0e-5)
+                && (lhs.exposure_rate - rhs.exposure_rate).abs() > 1.0e-5)
         {
             issues.push(format!(
                 "Measurement: The exposure rate of LHS is {} while RHS is {}",
@@ -595,8 +595,8 @@ impl SpecFile {
     pub fn equal_enough(lhs: &Self, rhs: &Self) -> Result<()> {
         let mut issues = Vec::new();
 
-        let lt_diff = (f64::from(lhs.gamma_live_time) - f64::from(rhs.gamma_live_time)).abs();
-        if lt_diff > f64::from(lhs.gamma_live_time.max(rhs.gamma_live_time)) * 1.0e-5
+        let lt_diff = (lhs.gamma_live_time - rhs.gamma_live_time).abs();
+        if lt_diff > lhs.gamma_live_time.max(rhs.gamma_live_time) * 1.0e-5
             && lt_diff > 1.0e-3
         {
             issues.push(format!(
@@ -605,8 +605,8 @@ impl SpecFile {
             ));
         }
 
-        let rt_diff = (f64::from(lhs.gamma_real_time) - f64::from(rhs.gamma_real_time)).abs();
-        if rt_diff > f64::from(lhs.gamma_real_time.max(rhs.gamma_real_time)) * 1.0e-5
+        let rt_diff = (lhs.gamma_real_time - rhs.gamma_real_time).abs();
+        if rt_diff > lhs.gamma_real_time.max(rhs.gamma_real_time) * 1.0e-5
             && rt_diff > 1.0e-3
         {
             issues.push(format!(

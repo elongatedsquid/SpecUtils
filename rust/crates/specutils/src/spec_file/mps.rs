@@ -135,15 +135,14 @@ impl SpecFile {
                     let neutroncount = read_le_u32(&sample_buf, layout.neutron_gc).ok_or(())?;
 
                     let mut m = Measurement::new();
-                    m.live_time = f32::from(livetime) / 6250.0;
-                    m.real_time = f32::from(realtime) / 6250.0;
+                    m.live_time = f64::from(livetime) / 6250.0;
+                    m.real_time = f64::from(realtime) / 6250.0;
                     m.contained_neutron = ((i % 2) != 1) || (neutroncount != 0);
                     m.sample_number = (sample + 1) as i32;
                     m.occupied = OccupancyStatus::Unknown;
                     m.gamma_count_sum = 0.0;
-                    // Cast neutron counts to f32 first to match C++ precision consistency with neutron_counts.
-                    let neut_f = neutroncount as f32;
-                    m.neutron_counts_sum = f64::from(neut_f);
+                    let neut_f = f64::from(neutroncount);
+                    m.neutron_counts_sum = neut_f;
                     m.detector_name = layout.title.to_owned();
                     m.detector_number = i as i32;
                     m.quality_status = if status == 0 {
@@ -158,7 +157,7 @@ impl SpecFile {
                         if newcal
                             .set_polynomial(
                                 1024,
-                                &[0.0_f32, 1460.0_f32 / (cal_peak_found as f32)],
+                                &[0.0_f64, 1460.0_f64 / f64::from(cal_peak_found)],
                                 &[],
                             )
                             .is_ok()
@@ -170,8 +169,8 @@ impl SpecFile {
                     let mut gammacounts = Vec::with_capacity(1024);
                     for ch in 0..1024usize {
                         let cnt = read_le_u16(&sample_buf, layout.data_start + 2 * ch).ok_or(())?;
-                        let val = f32::from(cnt);
-                        m.gamma_count_sum += f64::from(val);
+                        let val = f64::from(cnt);
+                        m.gamma_count_sum += val;
                         gammacounts.push(val);
                     }
                     m.gamma_counts = Some(Arc::new(gammacounts));

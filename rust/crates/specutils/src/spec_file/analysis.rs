@@ -1,22 +1,24 @@
 // Ported from: SpecUtils/SpecFile.h, src/SpecFile.cpp
 
+use serde::{Deserialize, Serialize};
+
 use crate::date_time::TimePoint;
 
 /// Individual nuclide or dose-rate analysis result from a detector.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DetectorAnalysisResult {
     pub remark: String,
     pub nuclide: String,
     /// Activity in becquerels (`1.0 == 1 Bq`); negative if unset.
-    pub activity: f32,
+    pub activity: f64,
     pub nuclide_type: String,
     pub id_confidence: String,
     /// Distance in millimeters (`1.0 == 1 mm`); negative if unset.
-    pub distance: f32,
+    pub distance: f64,
     /// Dose rate in microsieverts per hour (`1.0 == 1 uSv/h`); negative if unset.
-    pub dose_rate: f32,
+    pub dose_rate: f64,
     /// Real time in seconds; negative if unset.
-    pub real_time: f32,
+    pub real_time: f64,
     pub detector: String,
 }
 
@@ -57,7 +59,7 @@ impl DetectorAnalysisResult {
 }
 
 /// Detector analysis block (equivalent of N42-2012 `<AnalysisResults>`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DetectorAnalysis {
     pub remarks: Vec<String>,
     pub algorithm_name: String,
@@ -65,7 +67,7 @@ pub struct DetectorAnalysis {
     pub algorithm_creator: String,
     pub algorithm_description: String,
     pub analysis_start_time: TimePoint,
-    pub analysis_computation_duration: f32,
+    pub analysis_computation_duration: f64,
     pub algorithm_result_description: String,
     pub results: Vec<DetectorAnalysisResult>,
 }
@@ -107,7 +109,7 @@ impl DetectorAnalysis {
 }
 
 /// Encoding of raw multimedia bytes stored in [`MultimediaData`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum MultimediaEncodingType {
     #[default]
     BinaryUTF8,
@@ -116,7 +118,7 @@ pub enum MultimediaEncodingType {
 }
 
 /// Multimedia data (e.g., images) included within a spectrum file (N42-2012 `<MultimediaData>`).
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct MultimediaData {
     pub remark: String,
     pub descriptions: String,
